@@ -342,6 +342,9 @@ pub struct Usage {
 pub struct Turn {
     pub message: String,
     pub tools: HashMap<String, ToolInfo>,
+    /// A tool ran since the last words of the answer, so the next words start
+    /// a new paragraph rather than running on from "Let me check…".
+    gap: bool,
 }
 
 impl Turn {
@@ -349,10 +352,17 @@ impl Turn {
         match update.get("sessionUpdate").and_then(|s| s.as_str()) {
             Some("agent_message_chunk") => {
                 if let Some(t) = update.pointer("/content/text").and_then(|t| t.as_str()) {
+                    if self.gap && !self.message.is_empty() {
+                        self.message.push_str("\n\n");
+                    }
+                    self.gap = false;
                     self.message.push_str(t);
                 }
             }
             Some("tool_call") | Some("tool_call_update") => {
+                if update.get("sessionUpdate").and_then(|s| s.as_str()) == Some("tool_call") {
+                    self.gap = true;
+                }
                 if let Some(id) = update.get("toolCallId").and_then(|i| i.as_str()) {
                     self.tools.entry(id.to_string()).or_default().merge(update);
                 }
@@ -875,6 +885,19 @@ mod tests {
         assert_eq!((usage.used, usage.size), (Some(36000), Some(200000)));
     }
 
+    #[test]
+    fn words_either_side_of_a_tool_call_become_paragraphs() {
+        let mut turn = Turn::default();
+        let mut usage = Usage::default();
+        let say = |t: &str| json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": t } });
+        turn.apply(&say("Let me check."), &mut usage);
+        turn.apply(&json!({ "sessionUpdate": "tool_call", "toolCallId": "1", "title": "Search" }), &mut usage);
+        turn.apply(&json!({ "sessionUpdate": "tool_call_update", "toolCallId": "1", "status": "completed" }), &mut usage);
+        turn.apply(&say("Found it "), &mut usage);
+        turn.apply(&say("in a.md."), &mut usage);
+        assert_eq!(turn.message, "Let me check.\n\nFound it in a.md.");
+    }
+
     // --- models -------------------------------------------------------------
 
     #[test]
@@ -923,17 +946,31 @@ mod end_to_end {
         events: Arc<Mutex<Vec<Value>>>,
     }
 
+    /// Copying an executable and running it races other tests on Linux: if a
+    /// parallel test forks while this one still holds the copy open for
+    /// writing, the child inherits that handle and the exec fails with "Text
+    /// file busy". Every copy and every spawn in these tests takes this lock.
+    static SPAWN: Mutex<()> = Mutex::new(());
+
     fn rig(tag: &str, mode: Option<&str>) -> Option<Rig> {
-        if Command::new("python3").arg("--version").output().is_err() {
+        // This is a spawn too, so it takes the lock like the others.
+        let has_python = {
+            let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+            Command::new("python3").arg("--version").output().is_ok()
+        };
+        if !has_python {
             eprintln!("python3 not available; skipping");
             return None;
         }
         let dir = std::env::temp_dir().join(format!("acp-e2e-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let fake = dir.join("fake-copilot");
-        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-copilot-acp.py"), &fake).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        {
+            let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+            let fake = dir.join("fake-copilot");
+            std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-copilot-acp.py"), &fake).unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         if let Some(m) = mode {
             std::fs::write(dir.join("mode"), m).unwrap();
         }
@@ -944,6 +981,7 @@ mod end_to_end {
     }
 
     fn start(r: &Rig, allow_writes: bool) -> Result<Arc<Client>, String> {
+        let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
         let events = r.events.clone();
         Client::start(
             StartOptions {
@@ -1073,6 +1111,7 @@ mod end_to_end {
     fn a_missing_binary_says_how_to_fix_it() {
         let Some(r) = rig("missing", None) else { return };
         let events = r.events.clone();
+        let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
         let err = Client::start(
             StartOptions { binary: "/definitely/not/copilot".into(), root: r.notebook.clone(), inbox: r.dir.join("i"),
                            model: String::new(), allow_writes: true, app_version: "t".into() },

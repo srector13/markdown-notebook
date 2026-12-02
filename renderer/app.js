@@ -2683,6 +2683,10 @@ function setDrawerTab(name) {
   // The chat is the one view that owns the drawer's full height, so its
   // composer can sit at the bottom instead of floating under the transcript.
   document.getElementById('right-drawer')?.classList.toggle('chat-mode', drawerTab === 'copilot');
+  const chatActions = document.getElementById('copilot-head-actions');
+  if (chatActions) chatActions.hidden = drawerTab !== 'copilot';
+  // Connect when the chat is first shown, so the model list is ready to pick.
+  if (drawerTab === 'copilot' && appSettings?.copilot?.enabled) copilotEnsureConnected();
   if (drawerTab === 'outline') updateOutlineAndBacklinks();
   syncPaneToggleIcons();
 }
@@ -7284,14 +7288,39 @@ async function handlePageDrop(e, dirPath, targetName) {
 // Copilot chat
 // ===========================================================================
 //
-// A chat against the notebook, answered by the GitHub Copilot CLI running with
-// the notebook folder as its working directory. Two things make it useful
-// rather than just another chat box: the agent can read the notes, so "where
-// did we talk about X" is answerable; and every answer carries the notes it
-// drew on, rendered as links straight into those notes at the right line.
+// A chat against the notebook, answered by the GitHub Copilot CLI running in
+// the notebook folder. Over ACP (the CLI's Agent Client Protocol mode) the
+// work streams in as it happens: a card for the reasoning and a card for each
+// tool call, open while Copilot works and collapsed to one line each when it
+// finishes, so the answer stays the thing you read. A CLI too old for ACP
+// still works through the one-shot `copilot -p` path, without the cards.
+//
+// Every answer carries the notes it drew on as buttons that open the note at
+// the cited line. The backend has already checked each one exists inside the
+// notebook: the paths were written by a language model.
 
-let copilotHistory = [];     // [{ role, text }] — replayed to give the agent the thread
+let copilotHistory = [];      // [{ role, text }]: the thread, for the -p path
 let copilotBusy = false;
+let copilotTurn = null;       // the turn being streamed, see copilotStartTurn
+let copilotAttachments = [];  // files waiting to go with the next question
+let copilotConn = { mode: null, models: [], currentModel: '', fromCli: false };
+let copilotConnecting = null; // a pending connect, so two callers share it
+
+const COPILOT_ICONS = {
+  think: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>',
+  read: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+  search: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  execute: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+  delete: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>',
+  fetch: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20"/></svg>',
+  plan: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/></svg>',
+  other: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M1 12h4M19 12h4M4.2 19.8 7 17M17 7l2.8-2.8"/></svg>',
+  chev: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 6 15 12 9 18"/></svg>',
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg>',
+  cross: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  file: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+};
 
 /// Show or hide the toolbar entry point. Called whenever settings load or change.
 function syncCopilotAvailability() {
@@ -7300,6 +7329,8 @@ function syncCopilotAvailability() {
   if (button) button.style.display = on ? '' : 'none';
   // Don't leave the drawer parked on a view whose button just disappeared.
   if (!on && drawerTab === 'copilot') setDrawerTab('outline');
+  // Settings changed: the backend restarts Copilot, so connect afresh.
+  copilotConn = { mode: null, models: [], currentModel: '', fromCli: false };
 }
 
 function copilotGrowInput(el) {
@@ -7322,30 +7353,6 @@ function copilotAskExample(button) {
   copilotSend();
 }
 
-function copilotClear() {
-  copilotHistory = [];
-  const transcript = document.getElementById('copilot-transcript');
-  if (transcript) {
-    transcript.innerHTML = '';
-    transcript.appendChild(copilotIntro());
-  }
-  copilotSetStatus('');
-}
-
-function copilotIntro() {
-  const el = document.createElement('div');
-  el.className = 'drawer-empty-hint';
-  el.id = 'copilot-intro';
-  el.innerHTML = `Ask about anything in your notebook, or tell Copilot to file something away.
-    Answers link back to the notes they came from.
-    <div class="copilot-examples">
-      <button class="copilot-example" onclick="copilotAskExample(this)">Where did we talk about the claims migration?</button>
-      <button class="copilot-example" onclick="copilotAskExample(this)">Summarise my meeting notes from last week</button>
-      <button class="copilot-example" onclick="copilotAskExample(this)">What tasks are still open across the notebook?</button>
-    </div>`;
-  return el;
-}
-
 function copilotSetStatus(text, isError = false) {
   const el = document.getElementById('copilot-status');
   if (!el) return;
@@ -7356,6 +7363,20 @@ function copilotSetStatus(text, isError = false) {
 function copilotScrollToEnd() {
   const transcript = document.getElementById('copilot-transcript');
   if (transcript) transcript.scrollTop = transcript.scrollHeight;
+}
+
+function copilotIntro() {
+  const el = document.createElement('div');
+  el.className = 'drawer-empty-hint';
+  el.id = 'copilot-intro';
+  el.innerHTML = `Ask about anything in your notebook, or tell Copilot to file something away.
+    Answers link back to the notes they came from. Drop files here to include them.
+    <div class="copilot-examples">
+      <button class="copilot-example" onclick="copilotAskExample(this)">Where did we talk about the claims migration?</button>
+      <button class="copilot-example" onclick="copilotAskExample(this)">Summarise my meeting notes from last week</button>
+      <button class="copilot-example" onclick="copilotAskExample(this)">What tasks are still open across the notebook?</button>
+    </div>`;
+  return el;
 }
 
 /// Add a bubble and return it, so a pending one can be filled in later.
@@ -7371,31 +7392,478 @@ function copilotBubble(role, bodyHtml) {
   return bubble;
 }
 
-/// The note links under an answer, as a block to append to the bubble.
-///
-/// `fsPath` and the line come from the backend, which has already checked that
-/// each one is a real file inside the notebook — the paths themselves were
-/// written by a language model, so they are not taken on trust.
+function copilotSetBusy(busy) {
+  copilotBusy = busy;
+  const send = document.getElementById('copilot-send');
+  if (send) {
+    send.classList.toggle('stop', busy);
+    send.title = busy ? 'Stop' : 'Ask (Enter)';
+    send.setAttribute('aria-label', busy ? 'Stop' : 'Ask');
+  }
+  document.getElementById('copilot-model')?.toggleAttribute('disabled', busy);
+  document.getElementById('copilot-new-btn')?.toggleAttribute('disabled', busy);
+}
+
+function copilotSendOrStop() {
+  if (copilotBusy) copilotStop();
+  else copilotSend();
+}
+
+async function copilotStop() {
+  if (!copilotBusy) return;
+  copilotSetStatus('Stopping…');
+  try { await window.api.copilotCancel?.(); } catch {}
+}
+
+// --- connecting, model and usage -------------------------------------------
+
+/// Connect on first use. Shares one attempt between concurrent callers.
+async function copilotEnsureConnected() {
+  if (copilotConn.mode && copilotConn.mode !== 'none') return copilotConn;
+  if (copilotConnecting) return copilotConnecting;
+  if (!window.api.copilotConnect) {
+    copilotConn = { mode: 'prompt', models: [], currentModel: '', fromCli: false };
+    return copilotConn;
+  }
+  copilotSetStatus('Connecting…');
+  copilotConnecting = (async () => {
+    try {
+      const status = await window.api.copilotConnect();
+      copilotConn = {
+        mode: status.mode,
+        models: status.models || [],
+        currentModel: status.currentModel || '',
+        fromCli: !!status.modelsFromCli,
+        error: status.error || null,
+      };
+      copilotRenderModels();
+      if (status.mode === 'none') copilotSetStatus('Not connected', true);
+      else copilotSetStatus(status.mode === 'prompt' ? 'Basic mode' : '');
+      if (status.mode === 'prompt' && status.error) {
+        copilotNotice(`Live progress isn't available with this Copilot CLI, so answers arrive all at once. ${status.error}`);
+      }
+      return copilotConn;
+    } catch (err) {
+      copilotConn = { mode: 'none', models: [], currentModel: '', fromCli: false, error: String(err?.message || err) };
+      copilotSetStatus('Not connected', true);
+      return copilotConn;
+    } finally {
+      copilotConnecting = null;
+    }
+  })();
+  return copilotConnecting;
+}
+
+function copilotNotice(text) {
+  const t = document.getElementById('copilot-transcript');
+  if (!t || t.querySelector('.copilot-notice')) return;
+  const el = document.createElement('div');
+  el.className = 'copilot-notice';
+  el.textContent = text;
+  t.prepend(el);
+}
+
+function copilotRenderModels() {
+  const select = document.getElementById('copilot-model');
+  if (!select) return;
+  const current = copilotConn.currentModel || '';
+  const options = [{ value: '', name: 'Default model' }, ...copilotConn.models];
+  // Keep a saved choice visible even when the list does not include it.
+  if (current && !options.some((o) => o.value === current)) options.push({ value: current, name: current });
+  select.innerHTML = '';
+  for (const o of options) {
+    const opt = document.createElement('option');
+    opt.value = o.value;
+    opt.textContent = o.name || o.value;
+    select.appendChild(opt);
+  }
+  select.value = current;
+  select.title = copilotConn.fromCli ? 'Model' : 'Model (list from GitHub\'s documentation)';
+}
+
+async function copilotChooseModel(value) {
+  const select = document.getElementById('copilot-model');
+  select?.setAttribute('disabled', '');
+  copilotSetStatus('Switching model…');
+  try {
+    const status = await window.api.copilotSetModel(value);
+    copilotConn.models = status.models || copilotConn.models;
+    copilotConn.currentModel = status.currentModel ?? value;
+    copilotConn.fromCli = !!status.modelsFromCli;
+    if (appSettings?.copilot) appSettings.copilot.model = value;
+    copilotRenderModels();
+    copilotSetStatus('');
+  } catch (err) {
+    copilotSetStatus('Could not switch model', true);
+    showToast?.(String(err?.message || err), 'error');
+    copilotRenderModels();
+  } finally {
+    select?.removeAttribute('disabled');
+  }
+}
+
+function copilotFormatTokens(n) {
+  if (n == null) return '';
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : String(n);
+}
+
+async function copilotToggleUsage(event) {
+  event?.stopPropagation();
+  const pop = document.getElementById('copilot-usage-pop');
+  if (!pop) return;
+  if (!pop.hidden) { pop.hidden = true; return; }
+  let info = { usage: {}, model: '' };
+  try { info = await window.api.copilotUsage(); } catch {}
+  const u = info.usage || {};
+  const rows = [`<div class="r"><span>Questions asked</span><b>${u.questions || 0}</b></div>`];
+  if (u.used != null && u.size) {
+    const pct = Math.min(100, Math.round((u.used / u.size) * 100));
+    rows.push(`<div class="r"><span>Context used</span><b>${copilotFormatTokens(u.used)} of ${copilotFormatTokens(u.size)} tokens</b></div>
+      <div class="bar" role="img" aria-label="${pct}% of context used"><i style="width:${pct}%"></i></div>`);
+  }
+  if (u.cost && u.cost.amount != null) {
+    rows.push(`<div class="r"><span>Cost reported</span><b>${escapeHtml(String(u.cost.amount))} ${escapeHtml(u.cost.currency || '')}</b></div>`);
+  }
+  const model = (copilotConn.models.find((m) => m.value === copilotConn.currentModel) || {}).name || copilotConn.currentModel || 'Default';
+  rows.push(`<div class="r"><span>Model</span><b>${escapeHtml(model)}</b></div>`);
+  pop.innerHTML = `<h4>This conversation</h4>${rows.join('')}
+    <div class="note">Your monthly premium-request allowance isn't available to other apps; GitHub shows it on your account.
+      <button class="link" type="button" id="copilot-usage-link">Open Copilot settings on GitHub ↗</button></div>`;
+  pop.querySelector('#copilot-usage-link').addEventListener('click', () => {
+    window.api.openExternal?.('https://github.com/settings/copilot');
+  });
+  const btn = document.getElementById('copilot-usage-btn').getBoundingClientRect();
+  pop.style.top = `${Math.round(btn.bottom + 6)}px`;
+  pop.style.left = `${Math.max(8, Math.round(btn.right - 300))}px`;
+  pop.hidden = false;
+}
+
+document.addEventListener('click', (e) => {
+  const pop = document.getElementById('copilot-usage-pop');
+  if (pop && !pop.hidden && !pop.contains(e.target)) pop.hidden = true;
+});
+
+// --- attachments ------------------------------------------------------------
+
+function copilotRenderAttachments() {
+  const host = document.getElementById('copilot-atts');
+  if (!host) return;
+  host.innerHTML = '';
+  host.hidden = copilotAttachments.length === 0;
+  for (const att of copilotAttachments) {
+    const chip = document.createElement('span');
+    chip.className = 'copilot-att';
+    if (att.note) chip.title = att.note;
+    const label = att.kind === 'document' && att.converted ? '→ Markdown' : copilotFormatSize(att.size);
+    chip.innerHTML = `${COPILOT_ICONS.file}<span class="n"></span><span class="t"></span>
+      <button class="x" type="button" aria-label="Remove">${COPILOT_ICONS.cross}</button>`;
+    chip.querySelector('.n').textContent = att.name;
+    chip.querySelector('.t').textContent = label;
+    chip.querySelector('.x').addEventListener('click', () => {
+      copilotAttachments = copilotAttachments.filter((a) => a.id !== att.id);
+      copilotRenderAttachments();
+    });
+    host.appendChild(chip);
+  }
+}
+
+function copilotFormatSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function copilotAddAttachments(list) {
+  for (const att of list || []) {
+    copilotAttachments.push(att);
+    if (att.note) showToast?.(`${att.name}: ${att.note}`, 'error');
+  }
+  copilotRenderAttachments();
+}
+
+async function copilotPickFiles() {
+  try {
+    copilotAddAttachments(await window.api.copilotPickFiles());
+  } catch (err) {
+    showToast?.(String(err?.message || err), 'error');
+  }
+}
+
+/// Files dropped anywhere on the panel join the next question.
+function initCopilotDropZone() {
+  const view = document.getElementById('drawer-copilot-view');
+  if (!view || view.dataset.dropReady) return;
+  view.dataset.dropReady = '1';
+  view.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    view.classList.add('drop-target');
+  });
+  view.addEventListener('dragleave', (e) => {
+    if (!view.contains(e.relatedTarget)) view.classList.remove('drop-target');
+  });
+  view.addEventListener('drop', async (e) => {
+    view.classList.remove('drop-target');
+    if (!e.dataTransfer || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    for (const file of Array.from(e.dataTransfer.files)) {
+      try {
+        copilotAddAttachments([await window.api.copilotAttachBytes(file.name, await file.arrayBuffer())]);
+      } catch (err) {
+        showToast?.(`Could not attach ${file.name}: ${err?.message || err}`, 'error');
+      }
+    }
+  });
+}
+
+// --- the cards ----------------------------------------------------------------
+
+function copilotCard(kind, title) {
+  const card = document.createElement('div');
+  card.className = 'cp-card open';
+  card.dataset.kind = kind;
+  card.innerHTML = `<button class="cp-card-h" type="button" aria-expanded="true">
+      <span class="chev">${COPILOT_ICONS.chev}</span>
+      <span class="ic">${COPILOT_ICONS[kind] || COPILOT_ICONS.other}</span>
+      <span class="tt"></span><span class="meta"></span><span class="st"><span class="cp-spin"></span></span>
+    </button><div class="cp-card-b"></div>`;
+  card.querySelector('.tt').textContent = title;
+  card.querySelector('.cp-card-h').addEventListener('click', () => copilotSetCardOpen(card, !card.classList.contains('open')));
+  return card;
+}
+
+function copilotSetCardOpen(card, open) {
+  card.classList.toggle('open', open);
+  card.querySelector('.cp-card-h')?.setAttribute('aria-expanded', String(open));
+}
+
+function copilotCardStatus(card, status) {
+  const st = card.querySelector('.st');
+  card.dataset.status = status;
+  if (status === 'completed') st.innerHTML = `<span class="ok">${COPILOT_ICONS.check}</span>`;
+  else if (status === 'failed' || status === 'cancelled') st.innerHTML = `<span class="bad">${COPILOT_ICONS.cross}</span>`;
+  else st.innerHTML = '<span class="cp-spin"></span>';
+}
+
+/// Start a turn: the container its cards and answer stream into.
+function copilotStartTurn() {
+  const box = document.createElement('div');
+  box.className = 'copilot-turnbox';
+  document.getElementById('copilot-transcript').appendChild(box);
+  copilotTurn = { box, tools: new Map(), thought: null, thoughtStart: 0, answer: null, answerText: '', plan: null, renderQueued: false };
+  return copilotTurn;
+}
+
+function copilotEndThought(turn) {
+  if (!turn.thought) return;
+  const secs = Math.max(1, Math.round((Date.now() - turn.thoughtStart) / 1000));
+  turn.thought.querySelector('.tt').textContent = `Thought for ${secs}s`;
+  copilotCardStatus(turn.thought, 'completed');
+  turn.thought = null;
+}
+
+function copilotToolTitle(update, fallback) {
+  return update.title || fallback || 'Working';
+}
+
+function copilotToolBody(card, update) {
+  const body = card.querySelector('.cp-card-b');
+  const parts = [];
+  for (const loc of update.locations || []) {
+    if (loc && loc.path) parts.push({ path: loc.path + (loc.line ? `:${loc.line}` : '') });
+  }
+  let added = 0, removed = 0;
+  for (const item of update.content || []) {
+    if (item.type === 'content' && item.content && item.content.type === 'text') parts.push({ text: item.content.text });
+    if (item.type === 'diff') {
+      const oldLines = (item.oldText || '').split('\n');
+      const newLines = (item.newText || '').split('\n');
+      // A line count, not a real diff: enough to see the size of the change.
+      added += newLines.filter((l) => !oldLines.includes(l)).length;
+      removed += oldLines.filter((l) => l && !newLines.includes(l)).length;
+      parts.push({ path: item.path });
+    }
+  }
+  if (added || removed) {
+    card.querySelector('.meta').innerHTML = `<span class="add">+${added}</span> <span class="rem">−${removed}</span>`;
+  }
+  if (!parts.length && update.rawInput && update.rawInput.command) {
+    parts.push({ text: Array.isArray(update.rawInput.command) ? update.rawInput.command.join(' ') : String(update.rawInput.command) });
+  }
+  if (!parts.length) return;
+  body.innerHTML = '';
+  for (const p of parts) {
+    const el = document.createElement(p.text != null ? 'pre' : 'div');
+    el.className = p.text != null ? '' : 'path';
+    el.textContent = p.text != null ? String(p.text).slice(0, 4000) : p.path;
+    body.appendChild(el);
+  }
+}
+
+function copilotRenderAnswerSoon(turn) {
+  if (turn.renderQueued) return;
+  turn.renderQueued = true;
+  requestAnimationFrame(() => {
+    turn.renderQueued = false;
+    if (!turn.answer) return;
+    turn.answer.innerHTML = window.NotebookMarkdown
+      ? window.NotebookMarkdown.renderUntrusted(turn.answerText, { resourceBase: notebookRoot })
+      : escapeHtml(turn.answerText);
+    copilotScrollToEnd();
+  });
+}
+
+/// One event from the backend: an ACP session/update, or a permission decision.
+function onCopilotEvent(event) {
+  const turn = copilotTurn;
+  if (!event || !turn) return;
+  // The first sign of work replaces the waiting dots.
+  turn.box.querySelector('.copilot-waiting')?.remove();
+
+  if (event.type === 'permission') {
+    const card = turn.tools.get(event.toolCallId);
+    if (card && !event.allow) {
+      card.classList.add('blocked');
+      const note = document.createElement('div');
+      note.className = 'blocked-note';
+      note.textContent = `Blocked: ${event.reason}`;
+      card.querySelector('.cp-card-b').prepend(note);
+      copilotSetCardOpen(card, true);
+    }
+    return;
+  }
+  if (event.type === 'stopped') {
+    if (copilotBusy) copilotSetStatus('Copilot stopped running', true);
+    return;
+  }
+  const u = event.update;
+  if (!u) return;
+
+  switch (u.sessionUpdate) {
+    case 'agent_thought_chunk': {
+      const text = u.content && u.content.type === 'text' ? u.content.text : '';
+      if (!turn.thought) {
+        turn.thought = copilotCard('think', 'Thinking…');
+        turn.thought.classList.add('think');
+        turn.thoughtStart = Date.now();
+        turn.box.appendChild(turn.thought);
+      }
+      turn.thought.querySelector('.cp-card-b').textContent += text;
+      break;
+    }
+    case 'agent_message_chunk': {
+      copilotEndThought(turn);
+      if (!turn.answer) {
+        turn.answer = document.createElement('div');
+        turn.answer.className = 'copilot-answer';
+        turn.box.appendChild(turn.answer);
+      } else if (turn.answer !== turn.box.lastElementChild) {
+        // A tool ran since the last words: keep the answer below the cards.
+        turn.answerText += '\n\n';
+        turn.box.appendChild(turn.answer);
+      }
+      turn.answerText += u.content && u.content.type === 'text' ? u.content.text : '';
+      copilotRenderAnswerSoon(turn);
+      break;
+    }
+    case 'tool_call': {
+      copilotEndThought(turn);
+      const kind = COPILOT_ICONS[u.kind] ? u.kind : 'other';
+      const card = copilotCard(kind, copilotToolTitle(u));
+      turn.tools.set(u.toolCallId, card);
+      turn.box.insertBefore(card, turn.answer && turn.answer.parentNode === turn.box ? turn.answer : null);
+      copilotToolBody(card, u);
+      copilotCardStatus(card, u.status || 'pending');
+      break;
+    }
+    case 'tool_call_update': {
+      const card = turn.tools.get(u.toolCallId);
+      if (!card) break;
+      if (u.title) card.querySelector('.tt').textContent = u.title;
+      if (u.content || u.locations) copilotToolBody(card, u);
+      if (u.status) copilotCardStatus(card, u.status);
+      break;
+    }
+    case 'plan': {
+      if (!turn.plan) {
+        turn.plan = copilotCard('plan', 'Plan');
+        turn.box.insertBefore(turn.plan, turn.box.firstChild);
+      }
+      const body = turn.plan.querySelector('.cp-card-b');
+      body.innerHTML = '';
+      const list = document.createElement('ul');
+      list.className = 'cp-plan';
+      for (const entry of u.entries || []) {
+        const li = document.createElement('li');
+        li.className = entry.status || 'pending';
+        li.textContent = entry.content || '';
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+      const done = (u.entries || []).every((e) => e.status === 'completed');
+      copilotCardStatus(turn.plan, done ? 'completed' : 'in_progress');
+      break;
+    }
+    default:
+      break;
+  }
+  copilotScrollToEnd();
+}
+
+/// The turn is over: collapse the work, show the finished answer and sources.
+function copilotFinishTurn(turn, reply) {
+  copilotEndThought(turn);
+  for (const card of turn.box.querySelectorAll('.cp-card')) {
+    if (!['completed', 'failed', 'cancelled'].includes(card.dataset.status)) {
+      copilotCardStatus(card, reply && reply.stopReason === 'cancelled' ? 'cancelled' : 'completed');
+    }
+    // Blocked steps stay open: they explain an answer that may look incomplete.
+    if (!card.classList.contains('blocked')) copilotSetCardOpen(card, false);
+  }
+  if (!reply || !reply.ok) return;
+
+  const text = reply.text || '';
+  if (!turn.answer) {
+    turn.answer = document.createElement('div');
+    turn.answer.className = 'copilot-answer';
+  }
+  turn.box.appendChild(turn.answer);
+  turn.answer.innerHTML = text
+    ? (window.NotebookMarkdown ? window.NotebookMarkdown.renderUntrusted(text, { resourceBase: notebookRoot }) : escapeHtml(text))
+    : '';
+  if (reply.stopReason === 'cancelled') {
+    const note = document.createElement('div');
+    note.className = 'copilot-stopped';
+    note.textContent = 'Stopped.';
+    turn.answer.appendChild(note);
+  }
+  const sources = copilotSourcesBlock(reply.sources);
+  if (sources) turn.answer.appendChild(sources);
+  // Links inside an answer behave like links anywhere else in the app.
+  wirePreviewLinks(turn.answer);
+}
+
+/// The note links under an answer.
 ///
 /// Built as elements with a listener rather than as markup with an inline
-/// `onclick`: a note called "John's notes.md" cannot then break the handler,
-/// and the label never has to survive two rounds of escaping.
+/// `onclick`: a note called "John's notes.md" cannot then break the handler.
 function copilotSourcesBlock(sources) {
   if (!sources || !sources.length) return null;
-
   const block = document.createElement('div');
   block.className = 'copilot-sources';
   const heading = document.createElement('div');
   heading.className = 'copilot-sources-label';
   heading.textContent = 'Sources';
   block.appendChild(heading);
-
   for (const source of sources) {
     const label = source.line ? `${source.path}:${source.line}` : source.path;
     const button = document.createElement('button');
     button.className = 'copilot-source';
     button.title = `Open ${label}`;
-    button.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+    button.innerHTML = COPILOT_ICONS.file;
     const text = document.createElement('span');
     text.textContent = label;
     button.appendChild(text);
@@ -7405,66 +7873,105 @@ function copilotSourcesBlock(sources) {
   return block;
 }
 
+// --- sending ------------------------------------------------------------------
+
+function copilotUserBubble(question, attachments) {
+  const bubble = copilotBubble('user', '');
+  if (!bubble) return;
+  const text = document.createElement('div');
+  text.textContent = question;
+  bubble.appendChild(text);
+  if (attachments.length) {
+    const row = document.createElement('div');
+    row.className = 'copilot-atts sent';
+    for (const att of attachments) {
+      const chip = document.createElement('span');
+      chip.className = 'copilot-att';
+      chip.innerHTML = `${COPILOT_ICONS.file}<span class="n"></span>`;
+      chip.querySelector('.n').textContent = att.name;
+      row.appendChild(chip);
+    }
+    bubble.appendChild(row);
+  }
+}
+
 async function copilotSend() {
   if (copilotBusy) return;
   const input = document.getElementById('copilot-input');
   const question = (input?.value || '').trim();
   if (!question) return;
 
+  const attachments = copilotAttachments.slice();
   input.value = '';
   copilotGrowInput(input);
-  copilotBubble('user', escapeHtml(question).replace(/\n/g, '<br>'));
-
-  // The history sent is the thread BEFORE this question; the question itself
-  // is passed separately so the backend can frame it.
+  copilotAttachments = [];
+  copilotRenderAttachments();
+  copilotUserBubble(question, attachments);
+  // The thread BEFORE this question; only the -p path replays it.
   const history = copilotHistory.slice(-10);
 
-  copilotBusy = true;
-  document.getElementById('copilot-send')?.setAttribute('disabled', 'true');
-  copilotSetStatus('Copilot is reading your notes…');
-  const pending = copilotBubble('assistant copilot-pending', '<span class="copilot-dots"><i></i><i></i><i></i></span>');
+  copilotSetBusy(true);
+  const conn = await copilotEnsureConnected();
+  const turn = copilotStartTurn();
+  // Something on screen at once, before the first event arrives.
+  const waiting = document.createElement('div');
+  waiting.className = 'copilot-waiting';
+  waiting.innerHTML = '<span class="copilot-dots"><i></i><i></i><i></i></span>';
+  turn.box.appendChild(waiting);
+  copilotSetStatus(conn.mode === 'prompt' ? 'Copilot is working…' : '');
 
   try {
-    const reply = await window.api.copilotAsk(question, history);
-    pending?.remove();
-
+    let reply = await window.api.copilotSend(question, attachments, history);
+    // Live progress turned out to be unavailable: the backend has switched to
+    // the one-shot path, so the same question goes again that way.
+    if (!reply.ok && reply.retryLegacy) {
+      copilotConn.mode = 'prompt';
+      copilotNotice('Live progress isn\'t available with this Copilot CLI, so answers arrive all at once.');
+      reply = await window.api.copilotSend(question, attachments, history);
+    }
+    waiting.remove();
     if (!reply.ok) {
+      copilotFinishTurn(turn, null);
       copilotBubble('error', escapeHtml(reply.error || 'Copilot could not answer.'));
       copilotSetStatus('');
       return;
     }
-
-    const answer = reply.text || '';
-    const rendered = window.NotebookMarkdown
-      ? window.NotebookMarkdown.renderUntrusted(answer, { resourceBase: notebookRoot })
-      : escapeHtml(answer);
-    const bubble = copilotBubble('assistant', rendered);
-    if (bubble) {
-      const sources = copilotSourcesBlock(reply.sources);
-      if (sources) bubble.appendChild(sources);
-      // Links inside an answer behave like links anywhere else in the app.
-      wirePreviewLinks(bubble);
-    }
-
+    copilotFinishTurn(turn, reply);
     copilotHistory.push({ role: 'user', text: question });
-    copilotHistory.push({ role: 'assistant', text: answer });
+    copilotHistory.push({ role: 'assistant', text: reply.text || '' });
     copilotSetStatus('');
-
-    // The agent may have written a note — "file this into my meetings
-    // notebook" is half the point — so the tree has to catch up.
-    if (appSettings?.copilot?.allowWrites) {
-      await refreshNotebook();
-    }
+    // The agent may have written a note, so the tree has to catch up.
+    if (appSettings?.copilot?.allowWrites) await refreshNotebook();
   } catch (err) {
-    pending?.remove();
+    waiting.remove();
+    copilotFinishTurn(turn, null);
     copilotBubble('error', escapeHtml(String(err?.message || err)));
     copilotSetStatus('');
   } finally {
-    copilotBusy = false;
-    document.getElementById('copilot-send')?.removeAttribute('disabled');
+    copilotTurn = null;
+    copilotSetBusy(false);
     copilotScrollToEnd();
   }
 }
+
+async function copilotClear() {
+  if (copilotBusy) return;
+  copilotHistory = [];
+  copilotAttachments = [];
+  copilotRenderAttachments();
+  const transcript = document.getElementById('copilot-transcript');
+  if (transcript) {
+    transcript.innerHTML = '';
+    transcript.appendChild(copilotIntro());
+  }
+  copilotSetStatus('');
+  try { await window.api.copilotNewChat?.(); } catch {}
+}
+
+if (window.api && window.api.onCopilotEvent) {
+  window.api.onCopilotEvent(onCopilotEvent);
+}
+document.addEventListener('DOMContentLoaded', initCopilotDropZone);
 
 /// Settings › Copilot: run the connection check and show what came back.
 ///

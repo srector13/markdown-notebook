@@ -105,6 +105,19 @@ await page.addInitScript(({ noteMd }) => {
       ],
     }),
     copilotCheck: async () => ([{ label: 'Command', value: 'copilot', problem: false }]),
+    onCopilotEvent: (h) => { window.__emit = h; return () => {}; },
+    copilotConnect: async () => ({ ok: true, mode: 'acp', models: [{ value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }],
+      currentModel: 'claude-sonnet-5.5', modelsFromCli: true, caps: {} }),
+    copilotSend: window.__copilotSendOk = async (q) => {
+      const up = (u) => window.__emit({ type: 'update', update: u });
+      up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the meeting notes.' } });
+      up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Search notes for "claims"', kind: 'search', status: 'completed' });
+      up({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Delete old.md', kind: 'delete', status: 'failed' });
+      window.__emit({ type: 'permission', toolCallId: 't2', allow: false, reason: "Deleting files isn't allowed from the chat." });
+      return window.api.copilotAsk(q);
+    },
+    copilotUsage: async () => ({ usage: { questions: 2, used: 36000, size: 200000 } }),
+    copilotNewChat: async () => true, copilotCancel: async () => true,
     listTrash: async () => (window.__trashStub || []),
     restoreTrashItem: async (n) => ({ success: true, restoredPath: '/nb/restored.md' }),
     deleteTrashItem: async (n) => true,
@@ -435,13 +448,16 @@ for (const t of ['light', 'dark']) {
   await shot(`${t}-copilot-answer`, { clip: { x: 1100, y: 0, width: 300, height: 900 } });
   contrastReport[`${t}-modals`].copilot = await probeContrast([
     ['copilot-question', '.copilot-user'],
-    ['copilot-answer', '.copilot-assistant'],
+    ['copilot-answer', '.copilot-answer'],
+    ['copilot-card-title', '.cp-card .tt'],
+    ['copilot-card-blocked', '.cp-card .blocked-note'],
+    ['copilot-model', '#copilot-model'],
     ['copilot-source', '.copilot-source span'],
     ['copilot-sources-label', '.copilot-sources-label'],
     ['copilot-example', '.copilot-example'],
   ]);
 
-  await page.evaluate(() => { window.api.copilotAsk = async () => ({ ok: false, error: "'copilot' was not found. Install the GitHub Copilot CLI, or set its full path in Settings." }); });
+  await page.evaluate(() => { window.api.copilotSend = async () => ({ ok: false, error: "'copilot' was not found. Install the GitHub Copilot CLI, or set its full path in Settings." }); });
   await page.fill('#copilot-input', 'and what did we decide?');
   await page.click('#copilot-send');
   await page.waitForTimeout(350);
@@ -453,7 +469,7 @@ for (const t of ['light', 'dark']) {
   // Put the working stub back: the themes run in sequence on one page, so
   // leaving the failing one in place would make every later theme shoot an
   // error where its answer should be.
-  await page.evaluate(() => { window.api.copilotAsk = window.__copilotAskOk; });
+  await page.evaluate(() => { window.api.copilotSend = window.__copilotSendOk; });
   await page.evaluate(() => { window.copilotClear(); window.openDrawerView('outline'); });
   await page.waitForTimeout(200);
 }

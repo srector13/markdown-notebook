@@ -1,10 +1,11 @@
-// Copilot chat harness: loads renderer/index.html in Chromium with a stubbed
+// Copilot panel harness: loads renderer/index.html in Chromium with a stubbed
 // window.api and drives the chat the way a person would.
 //
-// What's worth pinning here is the part that makes the feature more than a
-// chat box: an answer's citations become real targets that open the cited note
-// at the cited line. The CLI itself is stubbed — this is about what the panel
-// does with what comes back, including when what comes back is wrong.
+// The stub's copilotSend replays a scripted turn through the same event channel
+// the backend uses, in the shapes ACP defines (agent_thought_chunk, tool_call,
+// tool_call_update, agent_message_chunk, plus the notebook's own permission
+// decisions), and can be held part-way so the working state can be checked,
+// not just the finished one.
 import { createRequire } from 'module';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -30,21 +31,36 @@ page.on('dialog', (d) => d.dismiss());
 await page.addInitScript(() => {
   const tree = {
     kind: 'section', name: 'Root', fsPath: '/nb', relPath: '', sections: [], pages: [
-      { kind: 'page', name: 'Standup', fsPath: '/nb/Meetings/standup.md',
-        relPath: 'Meetings/standup.md', tags: [], title: 'Standup' },
-      { kind: 'page', name: "it's \"quoted\"", fsPath: '/nb/it\'s "quoted".md',
-        relPath: 'it\'s "quoted".md', tags: [], title: "it's quoted" },
+      { kind: 'page', name: 'Standup', fsPath: '/nb/Meetings/standup.md', relPath: 'Meetings/standup.md', tags: [], title: 'Standup' },
+      { kind: 'page', name: "it's \"quoted\"", fsPath: '/nb/it\'s "quoted".md', relPath: 'it\'s "quoted".md', tags: [], title: "it's quoted" },
     ],
   };
-
-  window.__copilotCalls = [];
-  window.__copilotReply = {
-    ok: true,
-    text: 'We discussed it in the **January** standup.',
-    sources: [{ path: 'Meetings/standup.md', line: 12, fsPath: '/nb/Meetings/standup.md' }],
-  };
-  window.__openedExternally = [];
+  const up = (u) => ({ type: 'update', update: u });
+  window.__calls = { connect: 0, send: [], cancel: 0, newChat: 0, setModel: [], attachBytes: [], external: [] };
   window.__treeReloads = 0;
+  // The turn the stub plays: a thought, a search, a refused delete, an edit
+  // with a diff, then the answer in two chunks.
+  window.__script = [
+    up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Looking for the cutover date.' } }),
+    up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Search notes for "cutover"', kind: 'search', status: 'in_progress' }),
+    up({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed',
+         content: [{ type: 'content', content: { type: 'text', text: 'Meetings/standup.md:12' } }] }),
+    up({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Delete old.md', kind: 'delete', status: 'pending' }),
+    { type: 'permission', toolCallId: 't2', allow: false, reason: "Deleting files isn't allowed from the chat." },
+    up({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'failed' }),
+    up({ sessionUpdate: 'tool_call', toolCallId: 't3', title: 'Edit standup.md', kind: 'edit', status: 'in_progress',
+         content: [{ type: 'diff', path: '/nb/Meetings/standup.md', oldText: 'a\nb', newText: 'a\nb\nc\nd' }] }),
+    up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'We moved it to **Mar 14**' } }),
+  ];
+  window.__hold = null;         // a promise copilotSend waits on mid-turn
+  window.__release = null;
+  window.__replies = [];        // queued replies; the last one repeats
+  window.__defaultReply = {
+    ok: true, mode: 'acp', stopReason: 'end_turn',
+    text: 'We moved it to **Mar 14** in the standup.',
+    sources: [{ path: 'Meetings/standup.md', line: 12, fsPath: '/nb/Meetings/standup.md' }],
+    usage: { questions: 1, used: 36000, size: 200000 },
+  };
   window.__copilotSettings = { enabled: true, binaryPath: '', model: '', allowWrites: true };
 
   window.api = {
@@ -63,30 +79,46 @@ await page.addInitScript(() => {
     getNotebookTree: async () => { window.__treeReloads++; return tree; },
     readNote: async () => '# Standup\n\nline two\n',
     writeNote: async () => true,
-    searchNotes: async () => [],
-    getBacklinks: async () => [],
-    listTemplates: async () => [],
-    listTrash: async () => [],
-    listNoteHistory: async () => [],
-    renderMarkdown: (t) => `<p>${t}</p>`,
-    resolveRelativePath: (a, b) => b,
-    onFilesChanged: () => () => {},
-    onCaptureShortcutFailed: () => {},
-    onOpenNote: () => {},
-    onOpenNoteExport: () => {},
-    getAppVersion: async () => '1.5.0-beta.16',
-    checkForUpdates: async () => ({ status: 'portable' }),
+    searchNotes: async () => [], getBacklinks: async () => [], listTemplates: async () => [],
+    listTrash: async () => [], listNoteHistory: async () => [],
+    renderMarkdown: (t) => `<p>${t}</p>`, resolveRelativePath: (a, b) => b,
+    onFilesChanged: () => () => {}, onCaptureShortcutFailed: () => {}, onOpenNote: () => {}, onOpenNoteExport: () => {},
+    getAppVersion: async () => '1.5.0-beta.17', checkForUpdates: async () => ({ status: 'portable' }),
     aiListModels: async () => ({ ok: false }),
-    openExternal: async (url) => { window.__openedExternally.push(url); return true; },
+    openExternal: async (url) => { window.__calls.external.push(url); return true; },
 
     // The surface under test
-    copilotAsk: async (question, history) => {
-      window.__copilotCalls.push({ question, history });
-      return window.__copilotReply;
+    onCopilotEvent: (handler) => { window.__emit = handler; return () => {}; },
+    copilotConnect: async () => {
+      window.__calls.connect++;
+      return { ok: true, mode: 'acp', models: [
+        { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }, { value: 'gpt-5.4', name: 'GPT-5.4' }],
+        currentModel: 'claude-sonnet-5.5', modelsFromCli: true, caps: { image: true, embeddedContext: true } };
+    },
+    copilotSend: async (question, attachments, history) => {
+      window.__calls.send.push({ question, attachments, history });
+      for (const e of window.__script) { window.__emit(e); await new Promise(r => setTimeout(r, 5)); }
+      if (window.__hold) await window.__hold;
+      return window.__replies.length ? window.__replies.shift() : window.__defaultReply;
+    },
+    copilotCancel: async () => { window.__calls.cancel++; window.__release?.(); return true; },
+    copilotNewChat: async () => { window.__calls.newChat++; return true; },
+    copilotSetModel: async (value) => {
+      window.__calls.setModel.push(value);
+      return { ok: true, mode: 'acp', models: [
+        { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }, { value: 'gpt-5.4', name: 'GPT-5.4' }],
+        currentModel: value, modelsFromCli: true };
+    },
+    copilotUsage: async () => ({ usage: { questions: 3, used: 36000, size: 200000 }, model: 'claude-sonnet-5.5', mode: 'acp' }),
+    copilotPickFiles: async () => ([{ id: 'a1', name: 'cutover-call.docx', path: '/inbox/cutover-call.docx', size: 24576,
+      kind: 'document', mime: 'application/docx', converted: '/inbox/cutover-call.docx.md' }]),
+    copilotAttachBytes: async (name, buffer) => {
+      window.__calls.attachBytes.push({ name, size: buffer.byteLength });
+      return { id: 'd-' + name, name, path: '/inbox/' + name, size: buffer.byteLength, kind: 'text', mime: 'text/plain' };
     },
     copilotCheck: async () => ([
       { label: 'Command', value: 'copilot', problem: false },
-      { label: 'Test question', value: 'not found', problem: true },
+      { label: 'Connection', value: 'not found', problem: true },
     ]),
   };
 });
@@ -94,208 +126,242 @@ await page.addInitScript(() => {
 await page.goto(`file://${path.join(ROOT, 'renderer', 'index.html')}`);
 await page.waitForTimeout(400);
 
-// --- the entry point is gated on the setting -----------------------------
+const visible = (sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none' && !el.closest('[hidden]');
+}, sel);
 
-const buttonShown = () => page.evaluate(() =>
-  document.getElementById('btn-copilot').style.display !== 'none');
-check('the toolbar button shows when Copilot is enabled', await buttonShown());
+// --- the entry point is gated on the setting -------------------------------
 
-await page.evaluate(() => {
-  appSettings.copilot = { enabled: false };
-  syncCopilotAvailability();
-});
-check('and hides when it is not', !(await buttonShown()));
+check('the toolbar button shows when Copilot is enabled', await visible('#btn-copilot'));
+await page.evaluate(() => { appSettings.copilot = { enabled: false }; syncCopilotAvailability(); });
+check('and hides when it is not', !(await visible('#btn-copilot')));
 check('the drawer does not stay parked on a hidden view', await page.evaluate(() => drawerTab !== 'copilot'));
-await page.evaluate(() => {
-  appSettings.copilot = { enabled: true, allowWrites: true };
-  syncCopilotAvailability();
-});
+await page.evaluate(() => { appSettings.copilot = { enabled: true, allowWrites: true }; syncCopilotAvailability(); });
 
-// --- asking a question ---------------------------------------------------
+// --- opening the chat connects and fills the model list --------------------
 
+check('the chat header buttons are hidden on other tabs', !(await visible('#copilot-usage-btn')));
 await page.evaluate(() => window.openDrawerView('copilot'));
-await page.waitForTimeout(120);
+await page.waitForTimeout(200);
+check('the drawer opens onto the chat', await visible('#drawer-copilot-view'));
+check('the header names the view', await page.evaluate(() => document.getElementById('drawer-title').textContent === 'Copilot'));
+check('the chat header buttons appear on the chat tab', await visible('#copilot-usage-btn') && await visible('#copilot-new-btn'));
+check('opening the chat connects once', await page.evaluate(() => window.__calls.connect === 1));
+check('the model list comes from the CLI, with a default', await page.evaluate(() =>
+  [...document.querySelectorAll('#copilot-model option')].map(o => o.value).join(',') === ',claude-sonnet-5.5,gpt-5.4'));
+check('the current model is selected', await page.evaluate(() => document.getElementById('copilot-model').value === 'claude-sonnet-5.5'));
+check('the composer sits at the bottom of the drawer', await page.evaluate(() => {
+  const view = document.getElementById('drawer-copilot-view').getBoundingClientRect();
+  return document.querySelector('.copilot-composer').getBoundingClientRect().bottom > view.bottom - 60;
+}));
+check('the Ask button is not covered by the floating preview controls', await page.evaluate(() => {
+  const r = document.getElementById('copilot-send').getBoundingClientRect();
+  return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#copilot-send');
+}));
 
-check('the drawer opens onto the chat', await page.evaluate(() =>
-  !document.getElementById('right-drawer').classList.contains('collapsed')
-  && getComputedStyle(document.getElementById('drawer-copilot-view')).display !== 'none'));
-// The floating preview controls sit in the same corner as the composer.
-check('the Ask button is not covered by the floating preview controls',
-  await page.evaluate(() => {
-    const btn = document.getElementById('copilot-send').getBoundingClientRect();
-    const hit = document.elementFromPoint(btn.x + btn.width / 2, btn.y + btn.height / 2);
-    return hit && hit.id === 'copilot-send';
-  }));
-check('the chat is laid out as a column so the composer sits at the bottom',
-  await page.evaluate(() => {
-    const view = document.getElementById('drawer-copilot-view');
-    const composer = document.querySelector('.copilot-composer');
-    return getComputedStyle(view).display === 'flex'
-      && composer.getBoundingClientRect().bottom > view.getBoundingClientRect().bottom - 80;
-  }));
-check('the header names the view', await page.evaluate(() =>
-  document.getElementById('drawer-title').textContent === 'Copilot'));
-check('the other two views are hidden', await page.evaluate(() =>
-  getComputedStyle(document.getElementById('drawer-outline-view')).display === 'none'
-  && getComputedStyle(document.getElementById('drawer-search-view')).display === 'none'));
+// --- attaching --------------------------------------------------------------
 
-await page.fill('#copilot-input', 'where did we talk about claims?');
+await page.click('#copilot-attach');
+await page.waitForTimeout(100);
+check('a picked file appears as a chip', await page.evaluate(() =>
+  document.querySelector('#copilot-atts .copilot-att .n')?.textContent === 'cutover-call.docx'));
+check('a converted document says so on its chip', await page.evaluate(() =>
+  document.querySelector('#copilot-atts .copilot-att .t')?.textContent === '→ Markdown'));
+
+// A file dropped on the panel arrives as bytes, the only form a drop has here.
+await page.evaluate(() => {
+  const dt = new DataTransfer();
+  dt.items.add(new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' }));
+  const view = document.getElementById('drawer-copilot-view');
+  view.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  view.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+});
+await page.waitForTimeout(200);
+check('a dropped file is sent to the backend as bytes', await page.evaluate(() =>
+  window.__calls.attachBytes.length === 1 && window.__calls.attachBytes[0].name === 'data.csv' && window.__calls.attachBytes[0].size === 7));
+check('and joins the chips', await page.evaluate(() => document.querySelectorAll('#copilot-atts .copilot-att').length === 2));
+
+await page.click('#copilot-atts .copilot-att:last-child .x');
+check('a chip can be removed', await page.evaluate(() => document.querySelectorAll('#copilot-atts .copilot-att').length === 1));
+
+// --- a turn, held part-way so the working state can be seen ----------------
+
+await page.evaluate(() => { window.__hold = new Promise(r => { window.__release = r; }); });
+await page.fill('#copilot-input', 'when is the cutover?');
 await page.click('#copilot-send');
-await page.waitForTimeout(300);
+await page.waitForTimeout(250);
 
-check('the question reaches the backend', await page.evaluate(() =>
-  window.__copilotCalls.length === 1
-  && window.__copilotCalls[0].question === 'where did we talk about claims?'));
-check('the first question carries no history', await page.evaluate(() =>
-  window.__copilotCalls[0].history.length === 0));
-check('the input is cleared so the question is not asked twice',
-  await page.evaluate(() => document.getElementById('copilot-input').value === ''));
-check('the question appears in the transcript', await page.evaluate(() =>
-  document.querySelector('.copilot-user')?.textContent.includes('claims')));
-check('the answer is rendered as markdown, not escaped', await page.evaluate(() =>
-  !!document.querySelector('.copilot-assistant strong')));
-check('the thinking placeholder is gone once the answer lands',
-  await page.evaluate(() => !document.querySelector('.copilot-pending')));
-check('the intro hint gives way to the conversation',
-  await page.evaluate(() => !document.getElementById('copilot-intro')));
+check('the question reaches the backend with its attachment', await page.evaluate(() =>
+  window.__calls.send.length === 1 && window.__calls.send[0].question === 'when is the cutover?'
+  && window.__calls.send[0].attachments.map(a => a.name).join() === 'cutover-call.docx'));
+check('the attachment moves from the composer onto the question', await page.evaluate(() =>
+  document.querySelectorAll('#copilot-atts .copilot-att').length === 0
+  && document.querySelector('.copilot-user .copilot-att .n')?.textContent === 'cutover-call.docx'));
+check('the input is cleared', await page.evaluate(() => document.getElementById('copilot-input').value === ''));
+check('the waiting dots give way once work starts', await page.evaluate(() => !document.querySelector('.copilot-turnbox .copilot-waiting')));
+check('while working, the send button becomes Stop', await page.evaluate(() =>
+  document.getElementById('copilot-send').classList.contains('stop')));
+check('while working, the model cannot be switched', await page.evaluate(() =>
+  document.getElementById('copilot-model').disabled));
 
-// --- the citations are the point -----------------------------------------
+const cards = () => page.evaluate(() => [...document.querySelectorAll('.copilot-turnbox .cp-card')].map(c => ({
+  kind: c.dataset.kind, title: c.querySelector('.tt').textContent, open: c.classList.contains('open'),
+  status: c.dataset.status, blocked: c.classList.contains('blocked'), meta: c.querySelector('.meta').textContent.trim(),
+  body: c.querySelector('.cp-card-b').textContent,
+})));
+let now = await cards();
+check('one card per step, in order', now.map(c => c.kind).join() === 'think,search,delete,edit', JSON.stringify(now.map(c => c.kind)));
+check('cards are open while Copilot works', now.every(c => c.open));
+check('the reasoning card shows the reasoning', now[0].body.includes('Looking for the cutover date'));
+check('reasoning ends when the tool work starts', now[0].title.startsWith('Thought for'));
+check('a finished step shows as finished', now[1].status === 'completed');
+check('a tool card shows what the tool returned', now[1].body.includes('Meetings/standup.md:12'));
+check('an edit still running shows as running', now[3].status === 'in_progress');
+check('an edit shows the size of its change', now[3].meta === '+2 −0', now[3].meta);
+check('a refused step is marked and says why', now[2].blocked && now[2].body.includes("isn't allowed"));
+check('the answer streams in before the turn ends', await page.evaluate(() =>
+  document.querySelector('.copilot-turnbox .copilot-answer strong')?.textContent === 'Mar 14'));
 
+// Stop.
+await page.click('#copilot-send');
+await page.waitForTimeout(250);
+check('Stop asks the backend to cancel', await page.evaluate(() => window.__calls.cancel === 1));
+
+// The stub releases on cancel with the default reply: the turn finishes.
+now = await cards();
+check('when done, the cards collapse', now.filter(c => !c.blocked).every(c => !c.open));
+check('a refused step stays open, because it explains the answer', now.find(c => c.blocked)?.open === true);
+check('the send button is Ask again', await page.evaluate(() => !document.getElementById('copilot-send').classList.contains('stop')));
+check('the final answer replaces the streamed one', await page.evaluate(() =>
+  document.querySelector('.copilot-turnbox .copilot-answer').textContent.includes('in the standup.')));
+check('the answer comes after the cards', await page.evaluate(() =>
+  document.querySelector('.copilot-turnbox').lastElementChild.classList.contains('copilot-answer')));
 check('the cited note is offered as a target', await page.evaluate(() =>
-  document.querySelectorAll('.copilot-source').length === 1));
-check('the citation is labelled with its path and line', await page.evaluate(() =>
-  document.querySelector('.copilot-source span').textContent === 'Meetings/standup.md:12'));
+  document.querySelector('.copilot-source span')?.textContent === 'Meetings/standup.md:12'));
+
+// Reopen a collapsed card.
+await page.click('.copilot-turnbox .cp-card[data-kind="search"] .cp-card-h');
+check('a collapsed card opens again on click', await page.evaluate(() =>
+  document.querySelector('.cp-card[data-kind="search"]').classList.contains('open')));
 
 await page.click('.copilot-source');
 await page.waitForTimeout(350);
-check('clicking a citation opens that note', await page.evaluate(() =>
-  activeNote === '/nb/Meetings/standup.md'));
+check('clicking a source opens that note', await page.evaluate(() => activeNote === '/nb/Meetings/standup.md'));
+check('the notebook is reloaded in case a note was written', await page.evaluate(() => window.__treeReloads > 1));
 
-// --- the thread ----------------------------------------------------------
+// --- model and usage ----------------------------------------------------------
 
-await page.fill('#copilot-input', 'and what did we decide?');
-await page.click('#copilot-send');
-await page.waitForTimeout(300);
-check('the follow-up carries the thread', await page.evaluate(() => {
-  const history = window.__copilotCalls[1].history;
-  return history.length === 2 && history[0].role === 'user' && history[1].role === 'assistant';
+await page.selectOption('#copilot-model', 'gpt-5.4');
+await page.waitForTimeout(150);
+check('choosing a model tells the backend', await page.evaluate(() => window.__calls.setModel.join() === 'gpt-5.4'));
+check('and the choice sticks', await page.evaluate(() => document.getElementById('copilot-model').value === 'gpt-5.4'));
+
+await page.click('#copilot-usage-btn');
+await page.waitForTimeout(150);
+check('usage opens', await visible('#copilot-usage-pop'));
+check('usage shows questions and context, as the CLI reports them', await page.evaluate(() => {
+  const t = document.getElementById('copilot-usage-pop').textContent;
+  return t.includes('Questions asked') && t.includes('3') && t.includes('36.0k of 200k tokens');
 }));
-check('both exchanges are on screen', await page.evaluate(() =>
-  document.querySelectorAll('.copilot-user').length === 2
-  && document.querySelectorAll('.copilot-assistant').length === 2));
+check('usage says the monthly allowance lives on GitHub', await page.evaluate(() =>
+  document.getElementById('copilot-usage-pop').textContent.includes('premium-request allowance')));
+await page.click('#copilot-usage-link');
+check('and links there', await page.evaluate(() => window.__calls.external[0] === 'https://github.com/settings/copilot'));
+await page.mouse.click(600, 400);
+await page.waitForTimeout(80);
+check('usage closes on an outside click', !(await visible('#copilot-usage-pop')));
 
-// A written note has to show up in the tree, or "file this away" looks like it
-// did nothing.
-check('the notebook is reloaded in case a note was written', await page.evaluate(() =>
-  window.__treeReloads > 1));
-
-await page.evaluate(() => window.copilotClear());
-await page.waitForTimeout(100);
-check('clearing empties the transcript and the thread', await page.evaluate(() =>
-  document.querySelectorAll('.copilot-turn').length === 0 && copilotHistory.length === 0));
-check('clearing brings the intro back', await page.evaluate(() =>
-  !!document.getElementById('copilot-intro')));
-
-// --- an answer with nothing to cite --------------------------------------
+// --- a stopped turn -----------------------------------------------------------
 
 await page.evaluate(() => {
-  window.__copilotReply = { ok: true, text: 'Nothing in your notes covers that.', sources: [] };
+  window.__script = [{ type: 'update', update: { sessionUpdate: 'tool_call', toolCallId: 'x1', title: 'Read big.md', kind: 'read', status: 'in_progress' } }];
+  window.__replies = [{ ok: true, mode: 'acp', stopReason: 'cancelled', text: '', sources: [] }];
+  window.__hold = null;
 });
-await page.fill('#copilot-input', 'anything about pelicans?');
-await page.click('#copilot-send');
-await page.waitForTimeout(300);
-check('an answer with no sources shows no sources block', await page.evaluate(() =>
-  !document.querySelector('.copilot-sources')));
-
-// --- failure is visible, and the panel stays usable ----------------------
-
-await page.evaluate(() => {
-  window.__copilotReply = { ok: false, error: "'copilot' was not found." };
-});
-await page.fill('#copilot-input', 'anything?');
-await page.click('#copilot-send');
-await page.waitForTimeout(300);
-check('a failure is shown as a failure', await page.evaluate(() =>
-  document.querySelector('.copilot-error')?.textContent.includes('was not found')));
-
-// Nothing should have gone wrong before this point.
-check('no turn before it ended in an error', await page.evaluate(() =>
-  document.querySelectorAll('.copilot-error').length === 1));
-check('a failure is not recorded as part of the conversation', await page.evaluate(() =>
-  copilotHistory.length === 2));
-check('the Ask button comes back after a failure', await page.evaluate(() =>
-  !document.getElementById('copilot-send').hasAttribute('disabled')));
-
-// --- the answer is a language model's output, not markup we trust --------
-
-await page.evaluate(() => {
-  window.__copilotReply = {
-    ok: true,
-    text: 'Done. <img src=x onerror="window.__pwned = 1">',
-    sources: [{ path: 'Meetings/standup.md', line: 1, fsPath: '/nb/Meetings/standup.md' }],
-  };
-});
-await page.fill('#copilot-input', 'go');
-await page.click('#copilot-send');
-await page.waitForTimeout(400);
-check('an answer cannot run script in the app', await page.evaluate(() => !window.__pwned));
-
-// A citation whose label carries a quote must not break out of the handler.
-await page.evaluate(() => {
-  window.__copilotReply = {
-    ok: true,
-    text: 'See here.',
-    sources: [{ path: "it's \"quoted\".md", line: 3, fsPath: "/nb/it's \"quoted\".md" }],
-  };
-});
-await page.fill('#copilot-input', 'go again');
-await page.click('#copilot-send');
-await page.waitForTimeout(300);
-check('a citation with quotes in its name still renders one target', await page.evaluate(() => {
-  const bubbles = document.querySelectorAll('.copilot-assistant');
-  const last = bubbles[bubbles.length - 1];
-  return last.querySelectorAll('.copilot-source').length === 1
-    && last.querySelector('.copilot-source span').textContent === 'it\'s "quoted".md:3';
+await page.fill('#copilot-input', 'read everything');
+await page.press('#copilot-input', 'Enter');
+await page.waitForTimeout(250);
+check('a cancelled turn says it stopped', await page.evaluate(() =>
+  [...document.querySelectorAll('.copilot-stopped')].some(e => e.textContent === 'Stopped.')));
+check('and marks its unfinished step as stopped', await page.evaluate(() => {
+  const last = [...document.querySelectorAll('.cp-card[data-kind="read"]')].pop();
+  return last?.dataset.status === 'cancelled';
 }));
 
-// A citation's handler must survive a name that would break a quoted string.
-await page.click('.copilot-assistant:last-of-type .copilot-source');
-await page.waitForTimeout(300);
-check('and that citation still opens its note',
-  await page.evaluate(() => activeNote === '/nb/it\'s "quoted".md'));
+// --- an old CLI ---------------------------------------------------------------
 
-// --- Enter sends, Shift+Enter does not -----------------------------------
-
-const before = await page.evaluate(() => window.__copilotCalls.length);
-await page.fill('#copilot-input', 'line one');
-await page.press('#copilot-input', 'Shift+Enter');
-await page.waitForTimeout(100);
-check('Shift+Enter does not send', await page.evaluate((n) =>
-  window.__copilotCalls.length === n, before));
+await page.evaluate(() => {
+  window.__script = [];
+  window.__replies = [
+    { ok: false, mode: 'prompt', retryLegacy: true, error: "error: unknown option '--acp'" },
+    { ok: true, mode: 'prompt', stopReason: 'end_turn', text: 'Answered the old way.', sources: [] },
+  ];
+});
+await page.fill('#copilot-input', 'old cli?');
 await page.press('#copilot-input', 'Enter');
 await page.waitForTimeout(300);
-check('Enter sends', await page.evaluate((n) => window.__copilotCalls.length === n + 1, before));
+check('a CLI without live progress is retried the basic way', await page.evaluate(() =>
+  window.__calls.send.slice(-2).every(c => c.question === 'old cli?')));
+check('and the answer still arrives', await page.evaluate(() =>
+  [...document.querySelectorAll('.copilot-answer')].some(a => a.textContent.includes('Answered the old way'))));
+check('with a note saying why there is no live progress', await page.evaluate(() =>
+  !!document.querySelector('.copilot-notice')?.textContent.includes('Live progress')));
 
-// An empty box must not fire a turn at the CLI.
-const sent = await page.evaluate(() => window.__copilotCalls.length);
+// --- failure, and untrusted output --------------------------------------------
+
+await page.evaluate(() => { window.__replies = [{ ok: false, error: "'copilot' was not found." }]; });
+await page.fill('#copilot-input', 'anything?');
+await page.press('#copilot-input', 'Enter');
+await page.waitForTimeout(250);
+check('a failure is shown as a failure', await page.evaluate(() =>
+  [...document.querySelectorAll('.copilot-error')].some(e => e.textContent.includes('was not found'))));
+check('the Ask button comes back after a failure', await page.evaluate(() =>
+  !document.getElementById('copilot-send').classList.contains('stop')));
+
+await page.evaluate(() => {
+  window.__script = [{ type: 'update', update: { sessionUpdate: 'agent_message_chunk',
+    content: { type: 'text', text: '<img src=x onerror="window.__pwned=1">' } } }];
+  window.__replies = [{ ok: true, mode: 'acp', stopReason: 'end_turn',
+    text: 'Done. <img src=x onerror="window.__pwned = 1">',
+    sources: [{ path: "it's \"quoted\".md", line: 3, fsPath: "/nb/it's \"quoted\".md" }] }];
+});
+await page.fill('#copilot-input', 'go');
+await page.press('#copilot-input', 'Enter');
+await page.waitForTimeout(350);
+check('neither the stream nor the answer can run script', await page.evaluate(() => !window.__pwned));
+await page.evaluate(() => [...document.querySelectorAll('.copilot-source')].pop().click());
+await page.waitForTimeout(300);
+check('a source with quotes in its name still opens', await page.evaluate(() => activeNote === '/nb/it\'s "quoted".md'));
+
+// --- keys ---------------------------------------------------------------------
+
+const before = await page.evaluate(() => window.__calls.send.length);
+await page.fill('#copilot-input', 'line one');
+await page.press('#copilot-input', 'Shift+Enter');
+check('Shift+Enter does not send', await page.evaluate((n) => window.__calls.send.length === n, before));
 await page.fill('#copilot-input', '   ');
-await page.click('#copilot-send');
-await page.waitForTimeout(150);
-check('an empty question is not sent', await page.evaluate((n) =>
-  window.__copilotCalls.length === n, sent));
+await page.press('#copilot-input', 'Enter');
+check('an empty question is not sent', await page.evaluate((n) => window.__calls.send.length === n, before));
 
-// --- the connection check ------------------------------------------------
+// --- a new conversation -------------------------------------------------------
+
+await page.click('#copilot-new-btn');
+await page.waitForTimeout(150);
+check('New conversation tells the backend', await page.evaluate(() => window.__calls.newChat === 1));
+check('and empties the transcript', await page.evaluate(() =>
+  document.querySelectorAll('.copilot-turn, .copilot-turnbox').length === 0 && !!document.getElementById('copilot-intro')));
+
+// --- the connection check ------------------------------------------------------
 
 await page.evaluate(() => window.copilotRunCheck());
 await page.waitForTimeout(250);
 check('the check renders every finding', await page.evaluate(() =>
   document.querySelectorAll('#copilot-diag-rows tr').length === 2));
-check('a problem finding is marked as one', await page.evaluate(() => {
-  const rows = document.querySelectorAll('#copilot-diag-rows tr');
-  return !rows[0].classList.contains('is-problem') && rows[1].classList.contains('is-problem');
-}));
-check('findings are inserted as text, not markup', await page.evaluate(() =>
-  document.querySelectorAll('#copilot-diag-rows td')[1].textContent === 'copilot'));
+check('a problem finding is marked as one', await page.evaluate(() =>
+  document.querySelectorAll('#copilot-diag-rows tr')[1].classList.contains('is-problem')));
 
 await browser.close();
 console.log(`\n${failed ? `${failed} FAILED, ` : ''}${passed} passed`);

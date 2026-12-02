@@ -3284,8 +3284,10 @@ body[data-theme="dark"] {
   --surface-hover: rgba(250, 249, 245, 0.05);
   --surface-active: rgba(250, 249, 245, 0.09);
   --chip-bg: rgba(250, 249, 245, 0.06);
-  --menu-bg: rgba(48, 48, 46, 0.98);
-  --tooltip-bg: rgba(48, 48, 46, 0.99);
+  /* Opaque on purpose: any translucency let the tree's text ghost through an
+     open menu, measured at roughly a fifth of its strength. */
+  --menu-bg: #30302e;
+  --tooltip-bg: #30302e;
   --scrollbar-thumb: rgba(250, 249, 245, 0.08);
   --scrollbar-thumb-hover: rgba(250, 249, 245, 0.16);
   --heading-border: rgba(222, 220, 209, 0.12);
@@ -3674,13 +3676,14 @@ body[data-theme="sepia"] {
   overflow-wrap: anywhere;
 }
 
-/* The question is the user's own words, so it reads as an aside; the answer
-   carries the weight and gets the full-width surface. */
+/* The question is a neutral bubble, as in Claude's own interface: the accent
+   is kept for things you can act on. It also keeps an attachment chip inside
+   the bubble legible, which light text on a clay fill would not be. */
 .copilot-user {
   align-self: flex-end;
-  background: var(--accent-blue);
-  color: var(--text-inverse);
-  max-width: 85%;
+  background: var(--surface-active);
+  color: var(--text-primary);
+  max-width: 88%;
 }
 
 .copilot-assistant {
@@ -3771,37 +3774,62 @@ body[data-theme="sepia"] {
 
 .copilot-source svg { flex-shrink: 0; margin-top: 2px; color: var(--accent-blue); }
 
-/* Composer */
+/* Composer: one rounded box holding the attachments, the text and a row of
+   controls, as in Claude's own composer. */
 .copilot-composer {
   flex-shrink: 0;
   padding-top: 8px;
-  border-top: 1px solid var(--border-color);
 }
+
+.copilot-box {
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-primary);
+  padding: 6px 6px 4px;
+  transition: border-color 0.12s ease;
+}
+
+.copilot-box:focus-within { border-color: var(--accent-blue); }
 
 #copilot-input {
   width: 100%;
   resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
-  padding: 7px 9px;
+  padding: 4px 6px;
   color: var(--text-primary);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
 }
 
-#copilot-input:focus {
-  outline: none;
-  border-color: var(--accent-blue);
-}
-
-.copilot-composer-row {
+.copilot-box-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 4px;
 }
+
+.copilot-attach { width: 28px; height: 28px; }
+
+/* A native select, dressed as a quiet chip: accessible and keyboardable for free. */
+.copilot-model {
+  max-width: 150px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.copilot-model:hover { background: var(--surface-hover); color: var(--text-primary); }
+.copilot-model:focus-visible { border-color: var(--accent-blue); outline: none; }
+.copilot-model option { background: var(--menu-bg); color: var(--text-primary); }
 
 .copilot-status {
   flex: 1;
@@ -3814,6 +3842,198 @@ body[data-theme="sepia"] {
 }
 
 .copilot-status.error { color: var(--accent-red); }
+
+.copilot-send {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-blue);
+  color: var(--text-inverse);
+  cursor: pointer;
+}
+
+.copilot-send .icon-stop { display: none; }
+.copilot-send.stop { background: var(--surface-active); color: var(--text-primary); }
+.copilot-send.stop .icon-send { display: none; }
+.copilot-send.stop .icon-stop { display: block; }
+.copilot-send:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+/* Attachment chips, in the composer and on a sent question. */
+.copilot-atts { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 2px 6px; }
+.copilot-atts[hidden] { display: none; }
+.copilot-atts.sent { padding: 6px 0 0; }
+
+.copilot-att {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 6px 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color);
+  background: var(--chip-bg);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.copilot-att svg { flex-shrink: 0; color: var(--text-secondary); }
+.copilot-att .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-att .t { color: var(--text-secondary); white-space: nowrap; }
+.copilot-att .x {
+  display: flex;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.copilot-att .x:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+/* Dropping files onto the panel. */
+#drawer-copilot-view.drop-target .copilot-box {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+/* Header buttons that belong to the chat. */
+.copilot-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: 4px;
+}
+.copilot-head-actions[hidden] { display: none; }
+.copilot-head-actions .icon-btn { width: 26px; height: 26px; }
+
+/* One turn: its cards, then its answer. */
+.copilot-turnbox { display: flex; flex-direction: column; gap: 6px; }
+
+.copilot-answer { font-size: 13px; line-height: 1.6; color: var(--text-primary); overflow-wrap: anywhere; }
+.copilot-answer > :first-child { margin-top: 0; }
+.copilot-answer p { margin: 0 0 8px; }
+.copilot-answer ul, .copilot-answer ol { margin: 0 0 8px; padding-left: 20px; }
+.copilot-answer pre { margin: 0 0 8px; padding: 8px; font-size: 12px; overflow-x: auto; border-radius: 6px; }
+.copilot-answer h1, .copilot-answer h2, .copilot-answer h3 { font-size: 14px; margin: 10px 0 6px; }
+.copilot-answer table { font-size: 12px; }
+.copilot-stopped { font-size: 12px; color: var(--text-secondary); font-style: italic; }
+.copilot-waiting { padding: 4px 2px; }
+
+.copilot-notice {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-color);
+}
+
+/* Cards: one per step. Open while Copilot works, collapsed to a line after. */
+.cp-card {
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--bg-primary);
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+.cp-card-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cp-card-h:hover { background: var(--surface-hover); }
+.cp-card-h:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.cp-card-h .chev { display: flex; color: var(--text-muted); transition: transform 0.12s ease; }
+.cp-card.open .cp-card-h .chev { transform: rotate(90deg); }
+.cp-card-h .ic { display: flex; flex-shrink: 0; }
+.cp-card-h .tt { flex: 1; min-width: 0; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-card-h .meta { white-space: nowrap; font-size: 11.5px; }
+.cp-card-h .meta .add { color: var(--accent-green); }
+.cp-card-h .meta .rem { color: var(--accent-red); }
+.cp-card-h .st { display: flex; align-items: center; }
+.cp-card-h .st .ok { display: flex; color: var(--accent-green); }
+.cp-card-h .st .bad { display: flex; color: var(--accent-red); }
+
+.cp-card-b {
+  display: none;
+  padding: 0 12px 10px 31px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.cp-card.open .cp-card-b:not(:empty) { display: block; }
+.cp-card.think .cp-card-b { font-style: italic; white-space: pre-wrap; }
+.cp-card-b pre {
+  margin: 4px 0 0;
+  padding: 7px 9px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-size: 11px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+.cp-card-b .path { font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); }
+
+.cp-card.blocked { border-color: var(--accent-red); }
+.cp-card .blocked-note { color: var(--accent-red); font-style: normal; margin-bottom: 4px; }
+
+.cp-plan { margin: 0; padding-left: 16px; }
+.cp-plan li.completed { text-decoration: line-through; color: var(--text-muted); }
+.cp-plan li.in_progress { color: var(--text-primary); }
+
+.cp-spin {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-blue);
+  animation: cp-spin 0.8s linear infinite;
+}
+
+@keyframes cp-spin { to { transform: rotate(360deg); } }
+
+/* Usage, for this conversation. */
+.copilot-usage-pop {
+  position: fixed;
+  z-index: 900;
+  width: 300px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+.copilot-usage-pop[hidden] { display: none; }
+.copilot-usage-pop h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; }
+.copilot-usage-pop .r { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--text-secondary); }
+.copilot-usage-pop .r b { color: var(--text-primary); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.copilot-usage-pop .bar { height: 4px; border-radius: 2px; background: var(--surface-active); overflow: hidden; margin: 4px 0 2px; }
+.copilot-usage-pop .bar i { display: block; height: 100%; background: var(--accent-blue); }
+.copilot-usage-pop .note { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-color); color: var(--text-secondary); line-height: 1.5; }
+.copilot-usage-pop .link { display: block; margin-top: 6px; padding: 0; border: none; background: none; color: var(--accent-blue); font: inherit; cursor: pointer; text-align: left; }
+.copilot-usage-pop .link:hover { text-decoration: underline; }
 
 /* The examples double as documentation: they show the two different things
    the chat can do, reading and filing. */
@@ -3868,6 +4088,8 @@ body[data-theme="sepia"] {
 
 @media (prefers-reduced-motion: reduce) {
   .copilot-dots i { animation: none; opacity: 0.6; }
+  .cp-spin { animation-duration: 2.4s; }
+  .cp-card-h .chev { transition: none; }
 }
 
 /* The preview's zoom and width controls float in the window's bottom-right

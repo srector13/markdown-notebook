@@ -158,6 +158,17 @@
     aiTransform: (mode, text) => invoke('ai_transform', { mode, text }),
     copilotAsk: (question, history) => invoke('copilot_ask', { question, history }),
     copilotCheck: () => invoke('copilot_check'),
+    copilotConnect: () => invoke('copilot_connect'),
+    copilotSend: (question, attachments, history) => invoke('copilot_send', { question, attachments, history }),
+    copilotCancel: () => invoke('copilot_cancel'),
+    copilotNewChat: () => invoke('copilot_new_chat'),
+    copilotSetModel: (value) => invoke('copilot_set_model', { value }),
+    copilotUsage: () => invoke('copilot_usage'),
+    copilotPickFiles: () => invoke('copilot_pick_files'),
+    copilotAttachBytes: async (name, arrayBuffer) => invoke('copilot_attach_bytes', { name, data: toBase64(arrayBuffer) }),
+    // Live progress of a Copilot turn: reasoning, tool calls, the answer as
+    // it is written, and the notebook's permission decisions.
+    onCopilotEvent: (handler) => on('copilot-event', (e) => handler(e.payload)),
     aiComplete: (context) => invoke('ai_complete', { context }),
 
     // Inline actions in renderer
