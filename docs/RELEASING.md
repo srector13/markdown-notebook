@@ -97,9 +97,17 @@ npm version minor            # bumps package.json, creates the vX.Y.Z tag
 git push --follow-tags
 ```
 
-The pushed tag names the release, so keep `src-tauri/Cargo.toml` and
-`src-tauri/tauri.conf.json` in step with `package.json` — the version compiled
-into the exe (and shown in the About dialog) comes from `Cargo.toml`.
+The pushed tag names the release, so keep `src-tauri/Cargo.toml` in step with
+`package.json` — the version compiled into the exe, and shown in the About
+dialog, comes from `Cargo.toml`.
+
+`src-tauri/tauri.conf.json` deliberately has **no** `version` field. Tauri uses
+that field in preference to `Cargo.toml` when it is present, and a stale copy of
+it went unnoticed for nine betas, so every build in that run reported the wrong
+version in About. With the field absent Tauri falls back to `Cargo.toml`, which
+leaves one place to set the version. A test
+(`commands::version_tests::the_app_version_has_exactly_one_source`) fails if the
+field is ever added back.
 
 The tag decides how the release is published:
 

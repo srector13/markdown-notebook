@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Markdown Notebook",
-  "version": "1.5.0-beta.6",
   "identifier": "com.stephenrector.markdownnotebook",
   "build": {
     "frontendDist": "../renderer"

@@ -2122,3 +2122,22 @@ pub async fn copilot_check(state: State<'_, AppState>) -> Res<Vec<crate::copilot
         .await
         .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod version_tests {
+    /// The version the About dialog shows comes from Tauri's package info,
+    /// which reads `tauri.conf.json` when that file carries a `version` and
+    /// falls back to `Cargo.toml` when it does not. It carried a stale one for
+    /// nine betas, so every build in between reported the wrong number. The
+    /// field is now gone; this pins the fallback and fails if it comes back.
+    #[test]
+    fn the_app_version_has_exactly_one_source() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert!(
+            conf.get("version").is_none(),
+            "tauri.conf.json has a version again — it will override Cargo.toml and drift"
+        );
+        assert_eq!(conf["productName"], "Markdown Notebook", "sanity: right file");
+    }
+}
