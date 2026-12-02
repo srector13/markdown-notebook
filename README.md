@@ -30,7 +30,7 @@ flowchart LR
 
 ## Find anything fast
 
-- **One search box, three answers.** Type in the sidebar and results come back grouped: pages whose *title* matches, pages whose *content* matches (with the matching line shown and highlighted), and matching *tags*.
+- **One search, three answers.** Open Search from the strip on the right edge and results come back grouped: pages whose *title* matches, pages whose *content* matches (with the matching line shown and highlighted), and matching *tags*. To jump straight to a page or a command, press **Ctrl+K** or click the search box at the top of the sidebar.
 - **Tags with autocomplete.** Type `#` in the search box and every tag you've ever used pops up — keep typing to narrow the list, click one to filter the whole notebook.
 - **Jump anywhere.** One shortcut (⌘K / Ctrl+K) opens a command palette that starts with your recently opened notes and finds any page or action as you type.
 - **Connected notes.** Link between pages with `[[double brackets]]`; every note shows what links back to it.

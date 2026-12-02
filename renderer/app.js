@@ -26,7 +26,7 @@ function normalizeShortcutText(text) {
   // Remaining "Cmd+..." (mac-only spellings) → canonical Mod form
   text = text.replace(/Cmd\+/g, 'Mod+');
   // Render canonical "Mod+Alt+X" style chunks for this platform
-  return text.replace(/(Mod(?:\+[A-Za-z0-9\-\/\]\[]+)+)/g, (m) => shortcutLabel(m));
+  return text.replace(/(Mod(?:\+[A-Za-z0-9\-\/\]\[,.]+)+)/g, (m) => shortcutLabel(m));
 }
 
 function normalizeShortcutTitles() {
@@ -268,6 +268,9 @@ document.addEventListener('keydown', (e) => {
   } else if (isCmdOrCtrl && e.key === '/') {
     e.preventDefault();
     showShortcutsModal();
+  } else if (isCmdOrCtrl && e.key === ',') {
+    e.preventDefault();
+    showSettingsModal();
   } else if (isCmdOrCtrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
     // Find & replace in the open note; falls back to global search otherwise
     e.preventDefault();
@@ -414,16 +417,15 @@ function withMermaidTheme(exportTheme, fn) {
 
 // Quick toggle flips between the light/dark base themes; the full palette
 // list lives in Settings.
-async function toggleGlobalTheme() {
-  const isDark = document.body.classList.contains('dark-theme');
-  const newTheme = isDark ? 'light' : 'dark';
-  applyTheme(newTheme);
-
+// Pick a theme from the Notebook menu. Replaces the old sun button, which
+// only flipped Light and Dark and so threw away Midnight, Forest or Sepia.
+async function setThemeFromMenu(name) {
+  applyTheme(name);
   if (appSettings) {
-    appSettings.theme = newTheme;
+    appSettings.theme = name;
     appSettings = await window.api.saveSettings(appSettings);
     const select = document.getElementById('settings-theme');
-    if (select) select.value = newTheme;
+    if (select) select.value = name;
   }
 }
 
@@ -1477,17 +1479,23 @@ function setViewMode(mode, options = {}) {
   document.getElementById(`btn-mode-${mode}`).classList.add('active');
 
   const formatTools = document.getElementById('editor-format-tools');
+  // The formatting row exists only while editing, so the top bar keeps one
+  // shape in every mode.
+  const formatBar = document.getElementById('format-bar');
 
   if (mode === 'preview') {
     container.className = 'preview-mode';
     formatTools.style.display = 'none';
+    if (formatBar) formatBar.style.display = 'none';
   } else if (mode === 'edit') {
     container.className = 'edit-mode';
     formatTools.style.display = 'flex';
+    if (formatBar) formatBar.style.display = 'flex';
     document.getElementById('note-editor').focus();
   } else {
     container.className = 'split-mode';
     formatTools.style.display = 'flex';
+    if (formatBar) formatBar.style.display = 'flex';
   }
 
   // Update page width style rules
@@ -2311,7 +2319,6 @@ function initPanelLayout() {
 
   initPanelResizer('sidebar-resizer', sidebar, 'left', 'panelWidth:sidebar');
   initPanelResizer('drawer-resizer', drawer, 'right', 'panelWidth:drawer');
-  syncDrawerOffset();
 }
 
 // Generic horizontal drag-resize for a fixed-width flex panel.
@@ -2341,7 +2348,6 @@ function initPanelResizer(resizerId, panel, side, storageKey) {
     const width = side === 'left' ? (e.clientX - rect.left) : (rect.right - e.clientX);
     const clamped = Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, width));
     panel.style.width = `${clamped}px`;
-    syncDrawerOffset();
   });
 
   window.addEventListener('mouseup', () => {
@@ -2633,16 +2639,6 @@ function insertMermaidChart(chartType) {
   }
 }
 
-// The floating preview controls live in the window's bottom-right corner, so
-// they have to step aside by the drawer's width or they sit on top of it.
-function syncDrawerOffset() {
-  const drawer = document.getElementById('right-drawer');
-  const width = (!drawer || drawer.classList.contains('collapsed'))
-    ? 0
-    : drawer.getBoundingClientRect().width;
-  document.documentElement.style.setProperty('--drawer-offset', `${Math.round(width)}px`);
-}
-
 // Headings outline and Backlinks rendering
 function toggleRightDrawer() {
   const drawer = document.getElementById('right-drawer');
@@ -2653,7 +2649,6 @@ function toggleRightDrawer() {
   if (isOpen && drawerTab === 'outline') {
     updateOutlineAndBacklinks();
   }
-  syncDrawerOffset();
   syncPaneToggleIcons();
 }
 
@@ -4932,6 +4927,7 @@ const SHORTCUT_SECTIONS = [
       { keys: 'Mod+N', desc: 'Create a new page' },
       { keys: 'Mod+S', desc: 'Save the current note' },
       { keys: 'Mod+/', desc: 'Show this shortcuts reference' },
+      { keys: 'Mod+,', desc: 'Open Settings' },
       { keys: 'Esc', desc: 'Close dialogs, popups & the diagram viewer' },
     ],
   },
@@ -5829,11 +5825,29 @@ function showContextMenu(e, items) {
       menu.appendChild(Object.assign(document.createElement('div'), { className: 'dropdown-divider' }));
       continue;
     }
+    if (item.header) {
+      menu.appendChild(Object.assign(document.createElement('div'), { className: 'dropdown-header', textContent: item.header }));
+      continue;
+    }
     const el = document.createElement('div');
     el.className = 'dropdown-item'
       + (item.enabled ? '' : ' disabled')
-      + (item.danger ? ' danger' : '');
-    el.textContent = item.label;
+      + (item.danger ? ' danger' : '')
+      + (item.checked ? ' checked' : '');
+    if (item.checked !== undefined) {
+      const mark = document.createElement('span');
+      mark.className = 'check-mark';
+      mark.textContent = item.checked ? '✓' : '';
+      el.appendChild(mark);
+    }
+    el.appendChild(document.createTextNode(item.label));
+    if (item.title) el.title = item.title;
+    if (item.hint) {
+      const hint = document.createElement('span');
+      hint.className = 'item-desc shortcut-hint';
+      hint.textContent = normalizeShortcutText(item.hint);
+      el.appendChild(hint);
+    }
     if (item.enabled) {
       el.addEventListener('click', () => {
         hideTabContextMenu();
@@ -5849,6 +5863,88 @@ function showContextMenu(e, items) {
   menu.style.left = `${Math.max(4, Math.min(e.clientX, window.innerWidth - rect.width - 8))}px`;
   menu.style.top = `${Math.max(4, Math.min(e.clientY, window.innerHeight - rect.height - 8))}px`;
 }
+
+// A menu that drops down from a button, using the context menu's machinery.
+function showMenuFor(event, items) {
+  const button = event.currentTarget || event.target;
+  const r = button.getBoundingClientRect();
+  showContextMenu({
+    preventDefault() {}, stopPropagation() { event.stopPropagation?.(); },
+    clientX: r.left, clientY: r.bottom + 4,
+  }, items);
+  const menu = document.getElementById('tab-context-menu');
+  if (!menu) return;
+  menu.classList.add('anchored-menu');
+  // Right-hand buttons open their menu leftwards, so it stays on screen.
+  if (r.left > window.innerWidth / 2) {
+    menu.style.left = `${Math.max(4, r.right - menu.getBoundingClientRect().width)}px`;
+  }
+}
+
+/// The Notebook menu (S1): everything about the notebook as a whole.
+function showNotebookMenu(event) {
+  const current = (appSettings && appSettings.theme) || 'system';
+  const theme = (name, label) => ({ label, enabled: true, checked: current === name, action: () => setThemeFromMenu(name) });
+  showMenuFor(event, [
+    { label: 'Notebook overview', enabled: !!notebookRoot, action: () => openRootLanding() },
+    { label: 'Filter by tag…', enabled: !!notebookRoot, action: () => showTagsPopover() },
+    null,
+    { header: 'Theme' },
+    theme('system', 'Match system'),
+    theme('light', 'Light'),
+    theme('dark', 'Dark'),
+    theme('midnight', 'Midnight'),
+    theme('forest', 'Forest'),
+    theme('sepia', 'Sepia'),
+    null,
+    { label: 'Templates', enabled: !!notebookRoot, action: () => showTemplatesModal() },
+    { label: 'Trash', enabled: !!notebookRoot, action: () => showTrashModal() },
+    null,
+    { label: 'Settings', enabled: true, hint: 'Cmd+,', action: () => showSettingsModal() },
+    { label: 'Keyboard shortcuts', enabled: true, hint: 'Cmd+/', action: () => showShortcutsModal() },
+    null,
+    { label: 'Switch notebook…', enabled: true, action: () => openNotebookFolder() },
+  ]);
+}
+
+/// The + menu (S1): everything that puts something into the notebook.
+function showNewMenu(event) {
+  const target = (activeSection && activeSection.fsPath) || notebookRoot;
+  showMenuFor(event, [
+    { label: 'New page', enabled: !!notebookRoot, hint: 'Cmd+N', action: () => promptCreatePage(target) },
+    { label: 'New section', enabled: !!notebookRoot, action: () => promptCreateSection(target) },
+    null,
+    { header: 'Import' },
+    { label: 'From clipboard', enabled: !!notebookRoot, action: () => importFromClipboard() },
+    { label: 'From a file…', enabled: !!notebookRoot, action: () => importDocFile(),
+      title: 'Word (.docx, .odt, .rtf) · PowerPoint (.pptx) · Excel (.xlsx) · OneNote page (.mht) · EPUB · HTML · plain text and LaTeX' },
+    { label: 'From OneNote…', enabled: !!notebookRoot, action: () => openOneNoteImport(),
+      title: 'Pick notebooks, sections or pages from OneNote desktop — each page becomes its own note, and sections are kept' },
+  ]);
+}
+
+/// The ⋯ menu in the top bar (A): things about this note.
+function showNoteMenu(event) {
+  showMenuFor(event, [
+    { label: 'Note history', enabled: !!activeNote, action: () => showHistoryModal() },
+    { label: 'Page info…', enabled: !!activeNote, action: () => showPageInfoModal(activeNote) },
+  ]);
+}
+
+/// The Insert menu's code, date, table and diagram entries open the pickers
+/// those used to have as their own buttons.
+function openInsertPicker(id, event) {
+  event?.stopPropagation?.();
+  toggleEditorDropdown(id, { stopPropagation() {}, currentTarget: null });
+}
+
+/// "Today · Dec 2" above the tree.
+function updateTodayRow() {
+  const el = document.getElementById('today-date');
+  if (el) el.textContent = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+document.addEventListener('DOMContentLoaded', updateTodayRow);
+window.addEventListener('focus', updateTodayRow);
 
 // Right-click menu on a tab: close / close others / close left / close right
 function showTabContextMenu(e, fsPath) {

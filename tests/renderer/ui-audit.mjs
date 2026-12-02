@@ -257,7 +257,14 @@ for (const t of THEMES) {
     ['tree-label', '#notebook-tree .tree-node-label'],
     ['toolbar-tab-btn', '.mode-toggles .tab-btn:not(.active)'],
     ['toolbar-tab-btn-active', '.mode-toggles .tab-btn.active'],
-    ['sidebar-footer-btn', '.sidebar-footer .btn'],
+    ['preview-link', '#preview-pane a:not(.wiki-link)'],
+    ['sidebar-search', '.sidebar-search span'],
+    ['sidebar-search-kbd', '.sidebar-search kbd'],
+    ['notebook-menu', '#btn-notebook-menu .logo-text'],
+    ['today-row', '.today-row span'],
+    ['today-date', '.today-date'],
+    ['status-words', '#status-line .status-item span'],
+    ['status-zoom', '#label-preview-zoom'],
     ['note-meta-date', '.note-meta, #note-date-label'],
   ]);
   contrastReport[t] = { hljsState, probes };

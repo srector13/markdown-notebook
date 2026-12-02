@@ -36,8 +36,9 @@
   --surface-hover: rgba(255, 255, 255, 0.06);
   --surface-active: rgba(255, 255, 255, 0.1);
   --chip-bg: rgba(255, 255, 255, 0.06);
-  --menu-bg: rgba(22, 27, 34, 0.95);      /* dropdowns, palette, popout */
-  --tooltip-bg: rgba(22, 27, 34, 0.98);
+  /* Opaque: any translucency let text behind an open menu ghost through. */
+  --menu-bg: #161b22;      /* dropdowns, palette, popout */
+  --tooltip-bg: #161b22;
   --scrollbar-thumb: rgba(255, 255, 255, 0.08);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.16);
   --heading-border: rgba(255, 255, 255, 0.1);
@@ -451,26 +452,23 @@ body.sidebar-collapsed #btn-expand-sidebar {
   position: relative;
   user-select: none;
   color: var(--text-primary);
-  background-color: rgba(255, 255, 255, 0.01);
-  border: 1px solid rgba(255, 255, 255, 0.02);
+  /* No fill or border of its own: a box around every row made a long tree
+     a wall of boxes. Hover and the open note still have theirs. */
+  background-color: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.15s ease, color 0.15s ease;
   border-left: 3px solid transparent;
 }
 
 .tree-node:hover {
   background-color: var(--surface-hover);
-  border-color: var(--glass-border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  transform: translateX(3px);
 }
 
 .tree-node.active {
-  background-color: rgba(var(--tint-rgb), 0.07);
+  background-color: rgba(var(--tint-rgb), 0.08);
   color: var(--text-heading);
-  border-color: rgba(var(--tint-rgb), 0.25);
   border-left-color: var(--accent-blue);
-  box-shadow: 0 0 16px rgba(var(--tint-rgb), 0.15), inset 0 0 8px rgba(var(--tint-rgb), 0.05);
 }
 
 /* Multi-selected rows. Deliberately different from .active: the open note and
@@ -3185,8 +3183,8 @@ body.light-theme {
   --surface-hover: rgba(27, 31, 36, 0.06);
   --surface-active: rgba(27, 31, 36, 0.12);
   --chip-bg: rgba(27, 31, 36, 0.06);
-  --menu-bg: rgba(255, 255, 255, 0.98);
-  --tooltip-bg: rgba(255, 255, 255, 0.98);
+  --menu-bg: #ffffff;
+  --tooltip-bg: #ffffff;
   --tooltip-text: #24292f;
   --scrollbar-thumb: rgba(27, 31, 36, 0.18);
   --scrollbar-thumb-hover: rgba(27, 31, 36, 0.32);
@@ -3219,8 +3217,8 @@ body[data-theme="midnight"] {
   --editor-bg: #050810;
   --code-bg: #0a0f20;
   --code-surface: #0a0f1e;
-  --menu-bg: rgba(13, 19, 38, 0.96);
-  --tooltip-bg: rgba(13, 19, 38, 0.98);
+  --menu-bg: #0d1326;
+  --tooltip-bg: #0d1326;
   --blockquote-text: #a9c1ff;
 }
 
@@ -3239,8 +3237,8 @@ body[data-theme="forest"] {
   --editor-bg: #070d09;
   --code-bg: #0d1710;
   --code-surface: #0c1510;
-  --menu-bg: rgba(16, 28, 20, 0.96);
-  --tooltip-bg: rgba(16, 28, 20, 0.98);
+  --menu-bg: #101c14;
+  --tooltip-bg: #101c14;
   --blockquote-text: #a7f3d0;
   --mark-text: #fde68a;
 }
@@ -3301,14 +3299,6 @@ body[data-theme="dark"] {
   --loading-outer: rgba(20, 20, 19, 0.98);
 }
 
-/* Preview links had no colour of their own in any theme, so they fell back to
-   the browser default — lavender in dark mode. Dark gets clay; the other
-   themes are listed in the UI audit rather than changed here. */
-body[data-theme="dark"] .markdown-body a:not(.wiki-link) {
-  color: var(--accent-blue);
-  text-underline-offset: 2px;
-}
-
 body[data-theme="sepia"] {
   --bg-primary: #f5efe0;
   --bg-secondary: rgba(238, 228, 205, 0.8);
@@ -3336,8 +3326,8 @@ body[data-theme="sepia"] {
   --surface-hover: rgba(92, 75, 55, 0.07);
   --surface-active: rgba(92, 75, 55, 0.13);
   --chip-bg: rgba(92, 75, 55, 0.08);
-  --menu-bg: rgba(248, 242, 228, 0.98);
-  --tooltip-bg: rgba(248, 242, 228, 0.98);
+  --menu-bg: #f8f2e4;
+  --tooltip-bg: #f8f2e4;
   --tooltip-text: #43382a;
   --scrollbar-thumb: rgba(92, 75, 55, 0.25);
   --scrollbar-thumb-hover: rgba(92, 75, 55, 0.4);
@@ -4092,23 +4082,222 @@ body[data-theme="sepia"] {
   .cp-card-h .chev { transition: none; }
 }
 
-/* The preview's zoom and width controls float in the window's bottom-right
-   corner, which is also where the right drawer is. They belong over the
-   preview, so they step aside by however wide the drawer currently is —
-   `--drawer-offset` is kept in step by the drawer's open/close and its
-   resize handle. Previously they sat on top of it; nothing collided only
-   because the Outline and Search lists rarely reach the bottom. */
+
+
+
+/* ===========================================================================
+   Layout A + S1: activity rail, formatting row, status line, sidebar
+   =========================================================================== */
+
+/* Activity rail: everything that opens a panel, plus Settings at its foot. */
+#activity-rail {
+  width: 46px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  border-left: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+#activity-rail .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+/* The open panel's icon is lit, with a mark on the side it opens towards. */
+#activity-rail .icon-btn.active {
+  background: var(--surface-active);
+  color: var(--text-heading);
+}
+
+#activity-rail .icon-btn.active::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent-blue);
+}
+
+.rail-spacer { flex: 1; }
+
+/* Formatting row: only while editing, under the tabs. */
+#format-bar {
+  align-items: center;
+  min-height: 38px;
+  padding: 3px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+#format-bar .toolbar-group { flex-wrap: nowrap; }
+#format-bar .toolbar-group::before { display: none !important; }
+
+.insert-toggle .insert-label { font-size: 12px; }
+
+/* The Insert menu's pickers keep their own menus but lose their own buttons:
+   they open in place, below Insert. */
+.insert-subs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.insert-sub {
+  position: absolute;
+  inset: 0;
+}
+
+.insert-sub > .dropdown-toggle { display: none !important; }
+
+.insert-sub .dropdown-menu {
+  pointer-events: auto;
+  left: 0;
+  right: auto;
+}
+
+/* Status line: the note's size on the left, how it is shown on the right. */
+#status-line {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 30px;
+  padding: 0 14px 0 32px;
+  border-top: 1px solid var(--border-color);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+#status-line .status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#status-line .status-item svg { opacity: 0.8; }
+
 #bottom-right-controls {
-  position: fixed;
-  bottom: 24px;
-  right: calc(24px + var(--drawer-offset, 0px));
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#bottom-right-controls .icon-btn { width: 24px; height: 22px; }
+#bottom-right-controls .text-btn { height: 22px; }
+
+/* Sidebar header: the Notebook menu and the collapse button. */
+.notebook-menu-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border-radius: 8px;
+}
+
+.notebook-menu-btn:hover { background: var(--surface-hover); opacity: 1; }
+.notebook-menu-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
+.notebook-menu-btn .nb-chev { color: var(--text-secondary); }
+
+/* Search and New, under the header. */
+.tree-controls { gap: 6px; padding: 2px 16px 10px; }
+
+.sidebar-search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 50;
-  transition: right 0.12s ease;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--inset-bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #bottom-right-controls { transition: none; }
+.sidebar-search span { flex: 1; }
+.sidebar-search:hover { border-color: var(--border-glow); color: var(--text-primary); }
+.sidebar-search:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
+
+.sidebar-search kbd {
+  font: inherit;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.sidebar-new {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Today, pinned above the tree. */
+.today-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 8px 2px;
+  padding: 7px 12px 7px 15px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.today-row:hover { background: var(--surface-hover); }
+.today-row:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.today-row svg { color: var(--text-secondary); flex-shrink: 0; }
+.today-row span:first-of-type { flex: 1; }
+.today-date { color: var(--text-secondary); font-size: 11.5px; }
+
+/* Menus opened from a button (Notebook, +, ⋯): label first, hint at the end. */
+.tab-context-menu .dropdown-item { justify-content: flex-start; gap: 8px; }
+.tab-context-menu .dropdown-item .shortcut-hint { margin-left: auto; padding-left: 16px; }
+.dropdown-item .check-mark { width: 12px; flex-shrink: 0; color: var(--accent-blue); }
+.anchored-menu { min-width: 220px; width: auto; }
+
+.dropdown-header {
+  padding: 8px 16px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+#dropdown-insert { width: 250px; }
+#dropdown-insert .dropdown-item { justify-content: space-between; }
+
+/* Preview links take the theme's accent in every theme. They had no colour
+   of their own and fell back to the browser's default blue and purple. */
+.markdown-body a:not(.wiki-link) {
+  color: var(--accent-blue);
+  text-underline-offset: 2px;
 }

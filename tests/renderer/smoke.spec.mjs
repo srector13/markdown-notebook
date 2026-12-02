@@ -53,6 +53,18 @@ try {
 browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 
+// Open a menu from its button and pick an entry by its label (S1 / A menus).
+async function pickFromMenu(buttonId, label) {
+  await page.evaluate(({ buttonId, label }) => {
+    hideTabContextMenu();
+    document.getElementById(buttonId).click();
+    const item = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item'))
+      .find(d => d.textContent.replace('✓', '').trim().startsWith(label));
+    if (!item) throw new Error(`no "${label}" in the ${buttonId} menu`);
+    item.click();
+  }, { buttonId, label });
+}
+
 page.on('pageerror', (err) => {
   results.push(`PAGEERROR: ${err.message}`);
   failed++;
@@ -306,22 +318,23 @@ check('Export menu lists the sharing entries', await page.evaluate(() => {
   return ['PDF', 'HTML', 'Word (.docx)', 'Copy as Rich Text']
     .every(t => items.some(i => i.startsWith(t)));
 }));
-check('Import menu lives in the sidebar and lists its sources', await page.evaluate(() => {
-  const menu = document.querySelector('#dropdown-import');
-  if (!menu || !menu.closest('#sidebar')) return false;
-  const items = Array.from(menu.querySelectorAll('.dropdown-item'))
+// The + menu (S1): everything that puts something into the notebook.
+await page.evaluate(() => document.getElementById('btn-new-menu').click());
+check('the + button lives in the sidebar', await page.evaluate(() =>
+  !!document.getElementById('btn-new-menu').closest('#sidebar')));
+check('the + menu offers new pages, sections and every import source', await page.evaluate(() => {
+  const items = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item'))
     .map(d => d.textContent.replace(/\s+/g, ' ').trim());
-  return ['From Clipboard', 'From a File…', 'From OneNote…']
+  return ['New page', 'New section', 'From clipboard', 'From a file…', 'From OneNote…']
     .every(t => items.some(i => i.startsWith(t)));
 }));
 check('the import file types are discoverable on hover', await page.evaluate(() => {
-  const item = Array.from(document.querySelectorAll('#dropdown-import .dropdown-item'))
-    .find(d => d.textContent.includes('From a File'));
-  // The app moves title into data-tooltip and removes title, so it can draw
-  // its own tooltip rather than the OS one.
+  const item = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item'))
+    .find(d => d.textContent.includes('From a file'));
   const hint = item && (item.dataset.tooltip || item.getAttribute('title'));
   return !!hint && ['Word', 'PowerPoint', 'Excel', 'OneNote', 'EPUB'].every(f => hint.includes(f));
 }));
+await page.evaluate(() => hideTabContextMenu());
 check('no Pandoc jargon in the UI outside settings', await page.evaluate(() => {
   const toolbarAndSidebar = [
     ...document.querySelectorAll('#sidebar, .toolbar'),
@@ -352,13 +365,16 @@ check('the toolbar never clips its controls', await page.evaluate(() => {
   return overflow <= 1 && !offscreen;
 }));
 
-check('Trash and Note History moved out of the old menu', await page.evaluate(() => {
+check('Trash lives in the Notebook menu and Note History in the note menu', await page.evaluate(() => {
   const gone = !document.querySelector('#dropdown-file-actions');
-  const trashInSidebar = Array.from(document.querySelectorAll('#sidebar button'))
-    .some(b => b.textContent.trim() === 'Trash');
-  const historyInToolbar = Array.from(document.querySelectorAll('.toolbar button'))
-    .some(b => (b.dataset.tooltip || b.getAttribute('title') || '').startsWith('Note History'));
-  return gone && trashInSidebar && historyInToolbar;
+  const labels = (id) => {
+    hideTabContextMenu();
+    document.getElementById(id).click();
+    const out = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).map(d => d.textContent.trim());
+    hideTabContextMenu();
+    return out;
+  };
+  return gone && labels('btn-notebook-menu').includes('Trash') && labels('btn-note-menu').includes('Note history');
 }));
 
 // --- 2. Sidebar collapse / expand ---
@@ -391,16 +407,29 @@ await page.evaluate(() => applyTheme('system'));
 check('system theme resolves to light or dark', await page.evaluate(() =>
   ['light', 'dark'].includes(document.body.dataset.theme) &&
   (document.body.classList.contains('light-theme') || document.body.classList.contains('dark-theme'))));
-// Quick toggle flips the light/dark base
-await page.evaluate(() => applyTheme('light'));
-await page.evaluate(() => toggleGlobalTheme());
-check('toggleGlobalTheme flips light -> dark', await page.evaluate(() =>
-  document.body.dataset.theme === 'dark' && document.body.classList.contains('dark-theme')));
-await page.evaluate(() => toggleGlobalTheme());
-check('toggleGlobalTheme flips dark -> light', await page.evaluate(() =>
-  document.body.dataset.theme === 'light' && document.body.classList.contains('light-theme')));
-check('toggleGlobalTheme syncs settings select', await page.evaluate(() =>
-  document.getElementById('settings-theme').value === 'light'));
+// The Notebook menu picks any of the six themes. The old sun button only
+// flipped Light and Dark, which threw away Midnight, Forest and Sepia.
+await page.evaluate(() => applyTheme('dark'));
+await page.evaluate(() => document.getElementById('btn-notebook-menu').click());
+check('the Notebook menu lists every theme', await page.evaluate(() => {
+  const items = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).map(d => d.textContent.replace('✓', '').trim());
+  return ['Match system', 'Light', 'Dark', 'Midnight', 'Forest', 'Sepia'].every(t => items.includes(t));
+}));
+await page.evaluate(() => Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item'))
+  .find(d => d.textContent.includes('Midnight')).click());
+await page.waitForTimeout(100);
+check('choosing a theme from the menu applies it', await page.evaluate(() => document.body.dataset.theme === 'midnight'));
+check('and saves it to settings', await page.evaluate(() =>
+  appSettings.theme === 'midnight' && document.getElementById('settings-theme').value === 'midnight'));
+await page.evaluate(() => document.getElementById('btn-notebook-menu').click());
+check('the current theme is the checked one', await page.evaluate(() =>
+  document.querySelector('#tab-context-menu .dropdown-item.checked')?.textContent.includes('Midnight')));
+check('the Settings shortcut reads in this platform\'s keys, not as Mod', await page.evaluate(() => {
+  const row = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).find(d => d.textContent.startsWith('Settings'));
+  return !!row && !row.textContent.includes('Mod') && /(Ctrl\+,|⌘,)/.test(row.textContent);
+}));
+await page.evaluate(() => hideTabContextMenu());
+check('the old light/dark toggle is gone', await page.evaluate(() => typeof window.toggleGlobalTheme === 'undefined'));
 // restore state for the rest of the suite
 await page.evaluate(() => { applyTheme('dark'); setSidebarCollapsed(false); });
 
@@ -582,7 +611,7 @@ await page.locator('[data-tooltip="Zoom In Preview"]').click();
 check('preview zoom label updates', (await page.locator('#label-preview-zoom').innerText()) === '110%');
 
 // --- 9. Templates modal ---
-await page.locator('.sidebar-footer .btn[onclick*="showTemplatesModal"]').click();
+await pickFromMenu('btn-notebook-menu', 'Templates');
 await page.waitForTimeout(300);
 check('templates modal opens', await page.evaluate(() => document.getElementById('templates-modal').classList.contains('active')));
 check('templates listed', await page.locator('#templates-list .template-item').count() === 2);
@@ -814,7 +843,7 @@ await page.locator('#btn-toggle-outline').click();
 check('drawer close hides resizer', await page.evaluate(() => document.getElementById('drawer-resizer').style.display === 'none'));
 
 // --- 14. Landing pages read tasks from tree taskLines ---
-await page.locator('.logo-area').click(); // Notebook Dashboard (root landing)
+await pickFromMenu('btn-notebook-menu', 'Notebook overview'); // root landing
 await page.waitForTimeout(500);
 check('root landing opens', await page.locator('#landing-workspace').isVisible());
 check('metrics: pages / completed / pending', await page.evaluate(() =>
@@ -930,26 +959,40 @@ if (IS_MAC) {
     JSON.stringify(boldTooltip));
 }
 
-// Lists and block inserts collapsed into two menus — the row is one control
-// per concept, and the shortcut text inside a menu row gets platform-corrected
-// the same way tooltips do.
-check('list and block inserts each collapsed to one toolbar control', await page.evaluate(() => {
+// The formatting row (A): headings, bold, italic, one Insert menu and AI.
+// Insert carries every other insert, and its shortcut text gets
+// platform-corrected the same way tooltips do.
+check('the formatting row is five controls', await page.evaluate(() => {
   const group = document.getElementById('editor-format-tools');
-  return group.querySelectorAll(':scope > .toolbar-btn, :scope > .editor-dropdown').length === 11 &&
-    !!document.getElementById('dropdown-list') && !!document.getElementById('dropdown-block');
+  return group.querySelectorAll(':scope > .toolbar-btn, :scope > .editor-dropdown').length === 5;
 }));
-check('the list menu carries all three list kinds', await page.evaluate(() =>
-  Array.from(document.querySelectorAll('#dropdown-list .dropdown-item'))
-    .map(el => el.getAttribute('onclick'))
-    .join('|').includes('list-bullet') &&
-  document.querySelectorAll('#dropdown-list .dropdown-item').length === 3));
-check('the block menu carries quote, callout and divider', await page.evaluate(() => {
-  const calls = Array.from(document.querySelectorAll('#dropdown-block .dropdown-item'))
-    .map(el => el.getAttribute('onclick')).join('|');
+check('the formatting row lives under the tabs, not in the top bar', await page.evaluate(() =>
+  !!document.getElementById('editor-format-tools').closest('#format-bar') &&
+  !document.getElementById('editor-format-tools').closest('.toolbar')));
+check('Insert carries all three list kinds', await page.evaluate(() => {
+  const calls = Array.from(document.querySelectorAll('#dropdown-insert .dropdown-item')).map(el => el.getAttribute('onclick')).join('|');
+  return ['list-bullet', 'list-number', 'list-check'].every(k => calls.includes(k));
+}));
+check('Insert carries quote, callout and divider', await page.evaluate(() => {
+  const calls = Array.from(document.querySelectorAll('#dropdown-insert .dropdown-item')).map(el => el.getAttribute('onclick')).join('|');
   return calls.includes('blockquote') && calls.includes('tldr') && calls.includes('separator');
 }));
+check('Insert reaches link, code, date, table and diagram', await page.evaluate(() => {
+  const calls = Array.from(document.querySelectorAll('#dropdown-insert .dropdown-item')).map(el => el.getAttribute('onclick')).join('|');
+  return ['openLinkModal', 'dropdown-code', 'dropdown-date', 'dropdown-table', 'dropdown-mermaid'].every(k => calls.includes(k));
+}));
+await page.evaluate(() => openInsertPicker('dropdown-code', new MouseEvent('click')));
+check('an Insert entry opens its picker', await page.evaluate(() =>
+  document.getElementById('dropdown-code').classList.contains('active') &&
+  !document.getElementById('dropdown-insert').classList.contains('active')));
+check('the picker opens below Insert, not off to the side', await page.evaluate(() => {
+  const ins = document.querySelector('.insert-toggle').getBoundingClientRect();
+  const pick = document.getElementById('dropdown-code').getBoundingClientRect();
+  return pick.top >= ins.bottom - 2 && Math.abs(pick.left - ins.left) < 4;
+}));
+await page.evaluate(() => toggleEditorDropdown('dropdown-code', new MouseEvent('click')));
 const listHint = await page.evaluate(() =>
-  document.querySelector('#dropdown-list .shortcut-hint').textContent);
+  document.querySelector('#dropdown-insert .shortcut-hint').textContent);
 if (IS_MAC) {
   check('menu shortcut hint platform-correct (darwin)', listHint.includes('⌘') && !listHint.includes('Ctrl'),
     JSON.stringify(listHint));
@@ -960,12 +1003,12 @@ if (IS_MAC) {
 // A floating context menu used to break the next toolbar dropdown click
 await page.evaluate(() => {
   window.showPageMenu(new MouseEvent('contextmenu', { clientX: 60, clientY: 60 }), '/nb', 'smoke.md', '/nb/smoke.md');
-  window.toggleEditorDropdown('dropdown-list', new MouseEvent('click'));
+  window.toggleEditorDropdown('dropdown-insert', new MouseEvent('click'));
 });
 check('opening a toolbar menu dismisses an open context menu', await page.evaluate(() =>
   !document.getElementById('tab-context-menu') &&
-  document.getElementById('dropdown-list').classList.contains('active')));
-await page.evaluate(() => window.toggleEditorDropdown('dropdown-list', new MouseEvent('click')));
+  document.getElementById('dropdown-insert').classList.contains('active')));
+await page.evaluate(() => window.toggleEditorDropdown('dropdown-insert', new MouseEvent('click')));
 
 
 // ==========================================
@@ -1045,7 +1088,7 @@ check('tabs persisted to localStorage', await page.evaluate(() => {
   return saved && Array.isArray(saved.tabs) && saved.tabs.length >= 2 && typeof saved.active === 'string';
 }));
 // landing clears active highlight
-await page.locator('.logo-area').click();
+await pickFromMenu('btn-notebook-menu', 'Notebook overview');
 await page.waitForTimeout(400);
 check('landing clears active tab highlight', await page.evaluate(() =>
   document.querySelectorAll('#tab-strip .note-tab.active').length === 0));
@@ -1424,10 +1467,9 @@ check('checkbox: editor content patched to [x]', await page.evaluate(() =>
 await page.evaluate(async (md) => {
   // Earlier save tests overwrote smoke.md; restore the mermaid-bearing
   // original. Also re-align the PERSISTED theme with the visible dark
-  // theme (the theme-toggle test left settings at light + DOM at dark).
+  // theme (the theme test left settings at another theme).
   await window.api.writeNote('/nb/smoke.md', md);
-  if (document.body.classList.contains('dark-theme')) await window.toggleGlobalTheme();
-  await window.toggleGlobalTheme(); // -> dark, saved to settings
+  await window.setThemeFromMenu('dark'); // applied and saved to settings
   await window.openNote('/nb/smoke.md');
 }, NOTE_MD);
 await page.waitForTimeout(900); // let the preview mermaid render settle
@@ -2216,9 +2258,29 @@ check('file link inserts markdown with file:// scheme', await page.evaluate(() =
 // --- 50. Settings gear moved out of the (collapsible) sidebar ---
 check('settings gear no longer in the sidebar header', await page.evaluate(() =>
   !document.querySelector('#sidebar .header-actions button[title="Settings"]')));
-check('settings gear lives in the right toolbar group', await page.evaluate(() => {
+check('settings gear lives at the foot of the activity rail', await page.evaluate(() => {
   const btn = document.getElementById('btn-open-settings');
-  return !!btn && !!btn.closest('.toolbar') && !btn.closest('#sidebar');
+  return !!btn && !!btn.closest('#activity-rail') && btn === btn.parentElement.lastElementChild;
+}));
+check('the rail sits at the right edge of the window', await page.evaluate(() =>
+  Math.abs(document.getElementById('activity-rail').getBoundingClientRect().right - window.innerWidth) < 2));
+check('the top bar keeps only the note actions on its right', await page.evaluate(() => {
+  const group = document.querySelector('.toolbar > .toolbar-group:last-child');
+  return group.querySelectorAll(':scope > button, :scope > .editor-dropdown').length === 2 &&
+    !!group.querySelector('#btn-note-menu');
+}));
+await page.evaluate(() => document.getElementById('btn-note-menu').click());
+check('the note menu holds history and page info', await page.evaluate(() => {
+  const items = Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).map(d => d.textContent.trim());
+  return items.includes('Note history') && items.includes('Page info…');
+}));
+await page.evaluate(() => hideTabContextMenu());
+check('zoom and width sit in the status line, not over the note', await page.evaluate(() =>
+  !!document.getElementById('bottom-right-controls').closest('#status-line') &&
+  getComputedStyle(document.getElementById('bottom-right-controls')).position !== 'fixed'));
+check('Today is pinned above the tree', await page.evaluate(() => {
+  const today = document.getElementById('today-row');
+  return !!today && today.compareDocumentPosition(document.getElementById('notebook-tree')) & Node.DOCUMENT_POSITION_FOLLOWING;
 }));
 
 // --- 51. Local AI settings section ---
