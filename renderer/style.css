@@ -49,6 +49,13 @@
   --inset-bg: rgba(0, 0, 0, 0.2);        /* recessed control groups */
   --overlay-bg: rgba(0, 0, 0, 0.7);      /* modal backdrop */
 
+  /* Tints and glows behind selected rows, hovered tables, tag pills and the
+     like, as an RGB triple so each use can pick its own alpha. These used to
+     be hard-coded blues, which meant no theme could have neutral selection. */
+  --tint-rgb: 88, 166, 255;
+  --loading-inner: rgba(13, 17, 23, 0.95);   /* startup overlay gradient */
+  --loading-outer: rgba(5, 5, 10, 0.98);
+
   /* Shared shape tokens */
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -111,7 +118,7 @@ body {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: radial-gradient(circle at center, rgba(13, 17, 23, 0.95) 0%, rgba(5, 5, 10, 0.98) 100%);
+  background: radial-gradient(circle at center, var(--loading-inner) 0%, var(--loading-outer) 100%);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -154,8 +161,8 @@ body {
 }
 
 @keyframes logoPulse {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px rgba(88,166,255,0.2)); }
-  50% { transform: scale(1.05); filter: drop-shadow(0 0 12px rgba(88,166,255,0.6)); }
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px rgba(var(--tint-rgb), 0.2)); }
+  50% { transform: scale(1.05); filter: drop-shadow(0 0 12px rgba(var(--tint-rgb), 0.6)); }
 }
 
 .onboarding-card h2 {
@@ -387,7 +394,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
   margin: 0 16px 12px 16px;
   padding: 6px 10px;
   background-color: var(--accent-glow);
-  border: 1px solid rgba(88, 166, 255, 0.2);
+  border: 1px solid rgba(var(--tint-rgb), 0.2);
   border-radius: var(--radius-sm);
   display: flex;
   justify-content: space-between;
@@ -459,11 +466,11 @@ body.sidebar-collapsed #btn-expand-sidebar {
 }
 
 .tree-node.active {
-  background-color: rgba(88, 166, 255, 0.07);
+  background-color: rgba(var(--tint-rgb), 0.07);
   color: var(--text-heading);
-  border-color: rgba(88, 166, 255, 0.25);
+  border-color: rgba(var(--tint-rgb), 0.25);
   border-left-color: var(--accent-blue);
-  box-shadow: 0 0 16px rgba(88, 166, 255, 0.15), inset 0 0 8px rgba(88, 166, 255, 0.05);
+  box-shadow: 0 0 16px rgba(var(--tint-rgb), 0.15), inset 0 0 8px rgba(var(--tint-rgb), 0.05);
 }
 
 /* Multi-selected rows. Deliberately different from .active: the open note and
@@ -486,7 +493,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 }
 
 .tree-node.selected.active {
-  background-color: rgba(88, 166, 255, 0.14);
+  background-color: rgba(var(--tint-rgb), 0.14);
 }
 
 .tree-node-content {
@@ -793,19 +800,19 @@ body.sidebar-collapsed #btn-expand-sidebar {
 
 .tag-pill {
   font-size: 11px;
-  background-color: rgba(56, 139, 253, 0.15);
+  background-color: rgba(var(--tint-rgb), 0.15);
   color: var(--accent-blue);
   padding: 2px 8px;
   border-radius: var(--radius-xl);
   cursor: pointer;
   transition: all 0.2s;
-  border: 1px solid rgba(56, 139, 253, 0.1);
+  border: 1px solid rgba(var(--tint-rgb), 0.1);
 }
 
 .tag-pill:hover {
   background-color: var(--accent-blue);
   color: var(--text-inverse);
-  box-shadow: 0 0 8px rgba(88, 166, 255, 0.3);
+  box-shadow: 0 0 8px rgba(var(--tint-rgb), 0.3);
 }
 
 .backlink-pill-list {
@@ -960,7 +967,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 .pane-resizer:hover,
 .pane-resizer.dragging {
   background-color: var(--accent-blue);
-  box-shadow: 0 0 10px rgba(88, 166, 255, 0.4);
+  box-shadow: 0 0 10px rgba(var(--tint-rgb), 0.4);
 }
 
 /* Rendered Markdown body aesthetics */
@@ -1039,7 +1046,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 
 /* Premium Blockquotes with gradient backgrounds */
 .markdown-body blockquote {
-  background-color: rgba(88, 166, 255, 0.04) !important;
+  background-color: rgba(var(--tint-rgb), 0.04) !important;
   border-left: 4px solid var(--accent-blue) !important;
   padding: 16px 24px !important;
   color: var(--blockquote-text) !important;
@@ -1069,7 +1076,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 
 .markdown-body :not(pre) > code {
   background-color: var(--chip-bg) !important;
-  color: var(--accent-blue) !important;
+  color: var(--code-inline-text, var(--accent-blue)) !important;
   padding: 3px 6px !important;
   border-radius: 4px !important;
   border: 1px solid rgba(255, 255, 255, 0.03) !important;
@@ -1089,7 +1096,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 }
 
 .markdown-body table:hover {
-  box-shadow: 0 8px 24px rgba(88, 166, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(var(--tint-rgb), 0.08);
 }
 
 .markdown-body table th {
@@ -1132,7 +1139,7 @@ body.sidebar-collapsed #btn-expand-sidebar {
 }
 
 .markdown-body table tr:hover {
-  background-color: rgba(88, 166, 255, 0.04) !important;
+  background-color: rgba(var(--tint-rgb), 0.04) !important;
   color: var(--text-heading);
 }
 
@@ -1719,8 +1726,8 @@ label.check-row {
 }
 
 #landing-workspace.root-mode .landing-icon-container {
-  background-color: rgba(56, 139, 253, 0.12);
-  border: 1px solid rgba(56, 139, 253, 0.2);
+  background-color: rgba(var(--tint-rgb), 0.12);
+  border: 1px solid rgba(var(--tint-rgb), 0.2);
   color: var(--accent-blue);
 }
 
@@ -2162,9 +2169,9 @@ label.check-row {
 
 .grid-cell:hover,
 .grid-cell.highlighted {
-  background-color: rgba(88, 166, 255, 0.35);
+  background-color: rgba(var(--tint-rgb), 0.35);
   border-color: var(--accent-blue);
-  box-shadow: 0 0 6px rgba(88, 166, 255, 0.2);
+  box-shadow: 0 0 6px rgba(var(--tint-rgb), 0.2);
 }
 
 /* CUSTOM HIGH-QUALITY INSTANT TOOLTIPS */
@@ -2347,7 +2354,7 @@ label.check-row {
 }
 
 .palette-item.selected {
-  background-color: rgba(88, 166, 255, 0.15);
+  background-color: rgba(var(--tint-rgb), 0.15);
   color: var(--text-heading);
 }
 
@@ -3239,6 +3246,67 @@ body[data-theme="forest"] {
 }
 
 /* Sepia — warm paper light theme */
+/* Dark — modelled on Claude's dark interface. Every surface is a warm neutral
+   grey or near-black; there is no blue in any background. The panels (sidebar,
+   drawer) sit a step darker than the canvas, menus and popovers a step
+   lighter, and clay is the single accent. Scoped to data-theme="dark" rather
+   than written into :root, because Midnight and Forest inherit from :root and
+   must keep the look they have. */
+body[data-theme="dark"] {
+  --bg-primary: #262624;
+  --bg-secondary: #1f1e1d;
+  --bg-tertiary: rgba(20, 20, 19, 0.6);
+
+  --border-color: rgba(222, 220, 209, 0.13);
+  --border-glow: rgba(250, 249, 245, 0.22);
+
+  --text-primary: #ece9e1;
+  --text-secondary: #aeaba2;       /* 4.7:1 on the hovered tree row, the worst surface */
+  --text-muted: #6b6963;
+
+  --accent-blue: #d97757;          /* clay; the token name predates themes */
+  --accent-teal: #5fb3a1;
+  --accent-green: #7fb069;
+  --accent-red: #f0766e;
+  --accent-glow: rgba(217, 119, 87, 0.16);
+
+  --glass-bg: rgba(31, 30, 29, 0.92);
+  --glass-border: rgba(222, 220, 209, 0.1);
+
+  --text-heading: #faf9f5;
+  --text-strong: #f5f4ef;
+  --text-inverse: #1f1e1d;         /* on clay: 5.3:1 */
+  --code-inline-text: #e8957a;     /* lighter clay: 5.4:1 on the code chip */
+  --editor-bg: #1f1e1d;
+  --editor-text: #ece9e1;
+  --code-bg: #1a1918;
+  --code-surface: #1f1e1d;
+  --surface-hover: rgba(250, 249, 245, 0.05);
+  --surface-active: rgba(250, 249, 245, 0.09);
+  --chip-bg: rgba(250, 249, 245, 0.06);
+  --menu-bg: rgba(48, 48, 46, 0.98);
+  --tooltip-bg: rgba(48, 48, 46, 0.99);
+  --scrollbar-thumb: rgba(250, 249, 245, 0.08);
+  --scrollbar-thumb-hover: rgba(250, 249, 245, 0.16);
+  --heading-border: rgba(222, 220, 209, 0.12);
+  --blockquote-text: #c2c0b6;
+
+  --inset-bg: rgba(0, 0, 0, 0.22);
+  --overlay-bg: rgba(10, 10, 9, 0.72);
+
+  --tint-rgb: 250, 249, 245;       /* selection reads as a grey lift */
+  --loading-inner: rgba(38, 38, 36, 0.96);
+  --loading-outer: rgba(20, 20, 19, 0.98);
+}
+
+/* Preview links had no colour of their own in any theme, so they fell back to
+   the browser default — lavender in dark mode. Dark gets clay; the other
+   themes are listed in the UI audit rather than changed here. */
+body[data-theme="dark"] .markdown-body a:not(.wiki-link) {
+  color: var(--accent-blue);
+  text-underline-offset: 2px;
+}
+
 body[data-theme="sepia"] {
   --bg-primary: #f5efe0;
   --bg-secondary: rgba(238, 228, 205, 0.8);

@@ -6,10 +6,11 @@
   <title>Scratchpad</title>
   <style>
     :root {
-      --sp-bg: #1c1e26; --sp-head: #22252f; --sp-text: #eef0f4; --sp-dim: #9aa0ae;
-      --sp-border: rgba(255,255,255,0.10); --sp-accent: #6ea8ff;
+      /* Matches the main window's Dark theme: neutral greys, clay accent. */
+      --sp-bg: #262624; --sp-head: #1f1e1d; --sp-text: #ece9e1; --sp-dim: #aeaba2;
+      --sp-border: rgba(222,220,209,0.13); --sp-accent: #d97757;
     }
-    body.light { --sp-bg: #fbfbfd; --sp-head: #f0f0f4; --sp-text: #1a1c22; --sp-dim: #6a7080; --sp-border: rgba(0,0,0,0.10); }
+    body.light { --sp-bg: #fbfbfd; --sp-head: #f0f0f4; --sp-text: #1a1c22; --sp-dim: #6a7080; --sp-border: rgba(0,0,0,0.10); --sp-accent: #6ea8ff; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--sp-bg); color: var(--sp-text); overflow: hidden; }
     #head {

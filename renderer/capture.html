@@ -4,24 +4,30 @@
   <meta charset="utf-8">
   <title>Quick Capture</title>
   <style>
+    /* --on-accent is the text on a filled accent button. It was a fixed #fff,
+       which measured about 3.3:1 on the light accent and 2.4:1 on the dark
+       one; both now clear 4.5:1. The dark palette matches the main window's
+       Dark theme — neutral greys, no blue, clay accent. */
     :root {
       --bg: #ffffff;
       --border: #d0d7de;
       --text: #1f2328;
       --muted: #6a737d;
-      --accent: #4f8cff;
+      --accent: #0969da;
+      --on-accent: #ffffff;
       --ok: #2da44e;
       --surface: #f6f8fa;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #1c2128;
-        --border: #3a414b;
-        --text: #d6dde5;
-        --muted: #8b949e;
-        --accent: #6ea8ff;
-        --ok: #3fb950;
-        --surface: #262c34;
+        --bg: #262624;
+        --border: #3e3d39;
+        --text: #ece9e1;
+        --muted: #aeaba2;
+        --accent: #d97757;
+        --on-accent: #1f1e1d;
+        --ok: #7fb069;
+        --surface: #30302e;
       }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -140,7 +146,7 @@
     .save-btn {
       border: none;
       background: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
       font: inherit;
       font-size: 12px;
       font-weight: 600;
