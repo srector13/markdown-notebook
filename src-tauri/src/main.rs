@@ -7,6 +7,8 @@ mod attachments;
 mod capture;
 mod cli;
 mod copilot;
+mod copilot_acp;
+mod copilot_files;
 mod commands;
 mod desktop;
 mod exports;
@@ -109,6 +111,14 @@ fn main() {
             // GitHub Copilot CLI
             commands::copilot_ask,
             commands::copilot_check,
+            commands::copilot_connect,
+            commands::copilot_send,
+            commands::copilot_cancel,
+            commands::copilot_new_chat,
+            commands::copilot_set_model,
+            commands::copilot_usage,
+            commands::copilot_pick_files,
+            commands::copilot_attach_bytes,
             // imports + exports
             commands::import_clipboard,
             commands::import_document,
@@ -153,6 +163,9 @@ fn main() {
 
             // Seed the per-user pointer for installs that predate it.
             settings::write_notebook_pointer(&settings.notebook_root);
+
+            // Attachments from a previous run are never wanted again.
+            copilot_files::clear(&settings::user_data_dir().join("copilot-inbox"));
 
             // Park a command-line request for the renderer to collect. It
             // cannot be emitted as an event here — the webview does not exist

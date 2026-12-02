@@ -50,6 +50,14 @@ pub struct AppState {
     /// it without touching the settings lock.
     pub keep_in_tray: AtomicBool,
     pub quitting: AtomicBool,
+    /// The running Copilot agent (`copilot --acp`), started on first use and
+    /// dropped — which stops the process — whenever its settings change.
+    pub copilot: Mutex<Option<std::sync::Arc<crate::copilot_acp::Client>>>,
+    /// Set when this machine's Copilot CLI cannot run as an ACP server, so the
+    /// panel uses the older `copilot -p` path instead of trying again each time.
+    pub copilot_legacy: AtomicBool,
+    /// Whether the current ACP session has had the full framing yet.
+    pub copilot_framed: AtomicBool,
 }
 
 impl AppState {
@@ -67,6 +75,9 @@ impl AppState {
             shortcuts: Mutex::new(RegisteredShortcuts::default()),
             keep_in_tray: AtomicBool::new(keep),
             quitting: AtomicBool::new(false),
+            copilot: Mutex::new(None),
+            copilot_legacy: AtomicBool::new(false),
+            copilot_framed: AtomicBool::new(false),
         }
     }
 

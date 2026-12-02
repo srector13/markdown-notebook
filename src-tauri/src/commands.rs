@@ -56,6 +56,13 @@ pub async fn save_settings(
     let before = state.settings();
     let updated = state.update_settings(settings);
 
+    // The agent runs with the notebook as its working directory and its
+    // permissions fixed at start, so any change to either means a restart.
+    if updated.copilot != before.copilot || updated.notebook_root != before.notebook_root {
+        *state.copilot.lock().unwrap() = None;
+        state.copilot_legacy.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     // Re-arm the watcher when anything it depends on changed.
     if updated.notebook_root != before.notebook_root
         || updated.ignore_folders != before.ignore_folders
@@ -2115,12 +2122,49 @@ pub async fn copilot_ask(
     })
 }
 
+/// The Settings › Copilot "Test" button.
+///
+/// Connecting over ACP proves the CLI runs, is signed in and accepts the
+/// notebook folder, without asking a question, which would cost a premium
+/// request. Only a CLI too old for ACP gets the one-question probe.
 #[tauri::command]
-pub async fn copilot_check(state: State<'_, AppState>) -> Res<Vec<crate::copilot::Finding>> {
+pub async fn copilot_check(app: AppHandle, state: State<'_, AppState>) -> Res<Vec<crate::copilot::Finding>> {
+    use crate::copilot::Finding;
     let settings = state.settings();
-    tauri::async_runtime::spawn_blocking(move || crate::copilot::check(&settings))
-        .await
-        .map_err(|e| e.to_string())
+    let mut out = crate::copilot::check_basics(&settings);
+    if out.iter().any(|f| f.problem) {
+        return Ok(out);
+    }
+    // Start fresh so the check reflects the settings as they are now.
+    *state.copilot.lock().unwrap() = None;
+    state.copilot_legacy.store(false, std::sync::atomic::Ordering::SeqCst);
+    let status = copilot_connect(app, state.clone()).await?;
+    let row = |label: &str, value: String, problem: bool| Finding { label: label.into(), value, problem };
+    match status.mode.as_str() {
+        "acp" => {
+            let agent = status.agent.as_ref()
+                .map(|a| format!("{} {}", a.get("name").and_then(|v| v.as_str()).unwrap_or("Copilot"), a.get("version").and_then(|v| v.as_str()).unwrap_or("")).trim().to_string())
+                .unwrap_or_else(|| "Copilot".into());
+            out.push(row("Connection", format!("Connected to {agent}, with live progress"), false));
+            out.push(row("Model", if status.current_model.is_empty() { "CLI default".into() } else { status.current_model.clone() }, false));
+            out.push(row("Model list", if status.models_from_cli { "From your Copilot CLI".into() } else { "From GitHub's documentation (the CLI did not offer one)".into() }, false));
+            let files = match (status.caps.image, status.caps.embedded_context) {
+                (true, true) => "Text, documents and images sent inline",
+                (false, true) => "Text and documents inline; images by file",
+                (true, false) => "Images inline; text pasted into the question",
+                (false, false) => "Text pasted into the question; other files by path",
+            };
+            out.push(row("Attachments", files.into(), false));
+        }
+        "prompt" => {
+            out.push(row("Connection", format!("Live progress unavailable, using basic mode: {}", status.error.clone().unwrap_or_default()), false));
+            let settings = state.settings();
+            let probe = tauri::async_runtime::spawn_blocking(move || crate::copilot::probe(&settings)).await.map_err(|e| e.to_string())?;
+            out.push(probe);
+        }
+        _ => out.push(row("Connection", status.error.unwrap_or_else(|| "Could not start Copilot.".into()), true)),
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -2140,4 +2184,280 @@ mod version_tests {
         );
         assert_eq!(conf["productName"], "Markdown Notebook", "sanity: right file");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Copilot over ACP: streamed progress, attachments, model, usage
+// ---------------------------------------------------------------------------
+
+fn copilot_inbox() -> std::path::PathBuf {
+    crate::settings::user_data_dir().join("copilot-inbox")
+}
+
+fn copilot_emitter(app: &AppHandle) -> crate::copilot_acp::Emit {
+    let app = app.clone();
+    std::sync::Arc::new(move |event: serde_json::Value| {
+        if let Some(main) = app.get_webview_window(desktop::MAIN) {
+            let _ = tauri::Emitter::emit(&main, "copilot-event", event);
+        }
+    })
+}
+
+/// The running agent, starting it if need be. `Err` carries the reason it
+/// could not start; `copilot_legacy` is set when that reason is an old CLI.
+fn copilot_client(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<std::sync::Arc<crate::copilot_acp::Client>, String> {
+    use std::sync::atomic::Ordering;
+    let mut slot = state.copilot.lock().unwrap();
+    if let Some(c) = slot.as_ref().filter(|c| c.is_alive()) {
+        return Ok(c.clone());
+    }
+    let settings = state.settings();
+    if !settings.copilot.enabled {
+        return Err("Turn on Copilot in Settings first.".into());
+    }
+    if settings.notebook_root.trim().is_empty() {
+        return Err("Open a notebook first.".into());
+    }
+    let inbox = copilot_inbox();
+    let _ = std::fs::create_dir_all(&inbox);
+    let opts = crate::copilot_acp::StartOptions {
+        binary: crate::copilot::binary(&settings),
+        root: settings.root(),
+        inbox,
+        model: settings.copilot.model.clone(),
+        allow_writes: settings.copilot.allow_writes,
+        app_version: app.package_info().version.to_string(),
+    };
+    match crate::copilot_acp::Client::start(opts, copilot_emitter(app)) {
+        Ok(client) => {
+            state.copilot_framed.store(false, Ordering::SeqCst);
+            *slot = Some(client.clone());
+            Ok(client)
+        }
+        Err(why) => {
+            // An executable that exists but will not speak ACP is an older
+            // CLI; one that does not exist is a setup problem `-p` cannot fix.
+            let missing = why.contains("was not found");
+            if !missing {
+                state.copilot_legacy.store(true, Ordering::SeqCst);
+            }
+            Err(why)
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopilotStatus {
+    pub ok: bool,
+    /// "acp" for live progress, "prompt" for the older one-shot mode.
+    pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub models: Vec<crate::copilot_acp::ModelChoice>,
+    pub current_model: String,
+    /// Whether the list came from the CLI itself or from GitHub's docs.
+    pub models_from_cli: bool,
+    pub caps: crate::copilot_files::PromptCaps,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<serde_json::Value>,
+}
+
+fn documented_models() -> Vec<crate::copilot_acp::ModelChoice> {
+    crate::copilot_acp::DOCUMENTED_MODELS
+        .iter()
+        .map(|m| crate::copilot_acp::ModelChoice { value: m.to_string(), name: m.to_string() })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn copilot_connect(app: AppHandle, state: State<'_, AppState>) -> Res<CopilotStatus> {
+    let app2 = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let state = app2.state::<AppState>();
+        copilot_client(&app2, &state).map(|c| (c.models(), c.caps(), c.agent_info.lock().unwrap().clone()))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let settings = state.settings();
+    Ok(match outcome {
+        Ok((models, caps, agent)) => {
+            let from_cli = models.is_some();
+            let (choices, current) = match models {
+                Some(m) => (m.choices, m.current),
+                None => (documented_models(), settings.copilot.model.clone()),
+            };
+            CopilotStatus { ok: true, mode: "acp".into(), error: None, models: choices, current_model: current, models_from_cli: from_cli, caps, agent }
+        }
+        Err(why) => {
+            let legacy = state.copilot_legacy.load(std::sync::atomic::Ordering::SeqCst);
+            CopilotStatus {
+                ok: legacy,
+                mode: if legacy { "prompt".into() } else { "none".into() },
+                error: Some(why),
+                models: documented_models(),
+                current_model: settings.copilot.model.clone(),
+                models_from_cli: false,
+                caps: Default::default(),
+                agent: None,
+            }
+        }
+    })
+}
+
+#[tauri::command]
+pub async fn copilot_send(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    question: String,
+    attachments: Vec<crate::copilot_files::Attachment>,
+    history: Vec<crate::copilot::Turn>,
+) -> Res<serde_json::Value> {
+    use std::sync::atomic::Ordering;
+    let settings = state.settings();
+    if !settings.copilot.enabled {
+        return Ok(serde_json::json!({ "ok": false, "error": "Turn on Copilot in Settings first." }));
+    }
+
+    // The older path, for a CLI that cannot run as an ACP server.
+    if state.copilot_legacy.load(Ordering::SeqCst) {
+        let files: Vec<String> = attachments.iter().map(|a| a.converted.clone().unwrap_or_else(|| a.path.clone())).collect();
+        let inbox = copilot_inbox();
+        let questions = history.iter().filter(|t| t.role == "user").count() + 1;
+        let reply = tauri::async_runtime::spawn_blocking(move || {
+            crate::copilot::ask_with(&settings, &history, &question, &files, Some(&inbox))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(raw) = reply.text else {
+            return Ok(serde_json::json!({ "ok": false, "error": reply.error, "mode": "prompt" }));
+        };
+        let (body, cited) = crate::copilot::split_sources(&raw);
+        let sources = crate::copilot::resolve_citations(&state.settings().root(), cited);
+        return Ok(serde_json::json!({ "ok": true, "mode": "prompt", "text": body, "sources": sources,
+                                      "stopReason": "end_turn", "usage": { "questions": questions } }));
+    }
+
+    let app2 = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<crate::copilot_acp::TurnResult, String> {
+        let state = app2.state::<AppState>();
+        let client = copilot_client(&app2, &state)?;
+        let caps = client.caps();
+        let mut blocks = Vec::new();
+        // The full framing once per session; a short reminder after that.
+        let framed = state.copilot_framed.swap(true, Ordering::SeqCst);
+        let lead = if framed { crate::copilot::CITE_REMINDER.to_string() } else { crate::copilot::framing(&settings.notebook_root) };
+        blocks.push(serde_json::json!({ "type": "text", "text": lead }));
+        for a in &attachments {
+            blocks.extend(crate::copilot_files::to_blocks(a, caps));
+        }
+        blocks.push(serde_json::json!({ "type": "text", "text": question }));
+        client.prompt(blocks)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(match result {
+        Ok(turn) => {
+            let mut v = serde_json::to_value(&turn).unwrap_or_default();
+            v["ok"] = serde_json::json!(true);
+            v["mode"] = serde_json::json!("acp");
+            v
+        }
+        Err(why) => {
+            let legacy = state.copilot_legacy.load(Ordering::SeqCst);
+            serde_json::json!({ "ok": false, "error": why, "mode": if legacy { "prompt" } else { "acp" }, "retryLegacy": legacy })
+        }
+    })
+}
+
+#[tauri::command]
+pub async fn copilot_cancel(state: State<'_, AppState>) -> Res<bool> {
+    let client = state.copilot.lock().unwrap().clone();
+    Ok(match client {
+        Some(c) => c.cancel().is_ok(),
+        None => false,
+    })
+}
+
+#[tauri::command]
+pub async fn copilot_new_chat(state: State<'_, AppState>) -> Res<bool> {
+    crate::copilot_files::clear(&copilot_inbox());
+    state.copilot_framed.store(false, std::sync::atomic::Ordering::SeqCst);
+    let client = state.copilot.lock().unwrap().clone();
+    if let Some(c) = client {
+        tauri::async_runtime::spawn_blocking(move || c.new_session())
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn copilot_set_model(app: AppHandle, state: State<'_, AppState>, value: String) -> Res<CopilotStatus> {
+    // Remembered either way, so the next start asks for it with --model.
+    state.update_settings(serde_json::json!({ "copilot": { "model": value } }));
+    let client = state.copilot.lock().unwrap().clone();
+    if let Some(c) = client.filter(|c| c.models().is_some()) {
+        let v = value.clone();
+        let changed = tauri::async_runtime::spawn_blocking(move || c.set_model(&v)).await.map_err(|e| e.to_string())?;
+        if let Err(why) = changed {
+            return Err(why);
+        }
+    } else {
+        // No model option over ACP: restart so the new --model applies.
+        *state.copilot.lock().unwrap() = None;
+    }
+    copilot_connect(app, state).await
+}
+
+#[tauri::command]
+pub async fn copilot_usage(state: State<'_, AppState>) -> Res<serde_json::Value> {
+    let client = state.copilot.lock().unwrap().clone();
+    let usage = client.map(|c| c.usage()).unwrap_or_default();
+    Ok(serde_json::json!({
+        "usage": usage,
+        "model": state.settings().copilot.model,
+        "mode": if state.copilot_legacy.load(std::sync::atomic::Ordering::SeqCst) { "prompt" } else { "acp" },
+    }))
+}
+
+fn describe_attachment(settings: &crate::settings::AppSettings, staged: &std::path::Path, name: &str) -> crate::copilot_files::Attachment {
+    crate::copilot_files::describe(staged, name, |path, ext| {
+        crate::pandoc::run_file(settings, path, crate::pandoc::reader_for_extension(ext), "gfm")
+    })
+}
+
+#[tauri::command]
+pub async fn copilot_pick_files(app: AppHandle, state: State<'_, AppState>) -> Res<Vec<crate::copilot_files::Attachment>> {
+    let Some(picked) = app.dialog().file().set_title("Attach files for Copilot").blocking_pick_files() else {
+        return Ok(Vec::new());
+    };
+    let settings = state.settings();
+    let inbox = copilot_inbox();
+    let mut out = Vec::new();
+    for file in picked {
+        let Ok(path) = file.into_path() else { continue };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("attachment").to_string();
+        let staged = crate::copilot_files::stage_path(&inbox, &path)?;
+        out.push(describe_attachment(&settings, &staged, &name));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn copilot_attach_bytes(
+    state: State<'_, AppState>,
+    name: String,
+    data: String,
+) -> Res<crate::copilot_files::Attachment> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|e| format!("Could not read {name}: {e}"))?;
+    let staged = crate::copilot_files::stage_bytes(&copilot_inbox(), &name, &bytes)?;
+    Ok(describe_attachment(&state.settings(), &staged, &crate::copilot_files::safe_name(&name)))
 }

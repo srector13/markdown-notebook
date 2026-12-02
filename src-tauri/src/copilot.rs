@@ -87,7 +87,19 @@ pub fn binary(settings: &AppSettings) -> String {
 /// Kept separate from running it so the permission set is checkable without a
 /// Copilot licence, a token, or Windows.
 pub fn build_args(settings: &AppSettings, prompt: &str) -> Vec<String> {
+    build_args_with(settings, prompt, &[], None)
+}
+
+/// As `build_args`, plus files to attach (`--attachment`, CLI 1.0.41 and later)
+/// and the folder they were staged in (`--add-dir`), which must exist.
+pub fn build_args_with(settings: &AppSettings, prompt: &str, attachments: &[String], inbox: Option<&Path>) -> Vec<String> {
     let mut args: Vec<String> = vec!["-p".into(), prompt.to_string()];
+    if let Some(dir) = inbox.filter(|_| !attachments.is_empty()) {
+        args.push(format!("--add-dir={}", dir.display()));
+    }
+    for path in attachments {
+        args.push(format!("--attachment={path}"));
+    }
 
     if !settings.copilot.model.trim().is_empty() {
         args.push(format!("--model={}", settings.copilot.model.trim()));
@@ -144,8 +156,10 @@ fn clip(text: &str, limit: usize) -> String {
 /// Because it all has to fit on a command line, the thread is trimmed from the
 /// oldest end until it does. The framing and the current question are never
 /// dropped — a prompt without them is not a smaller answer, it is a wrong one.
-pub fn build_prompt(root: &str, history: &[Turn], question: &str) -> String {
-    let framing = format!(
+/// How the notebook is laid out and how to cite. Shared by the `-p` path,
+/// which sends it every time, and the ACP path, which sends it once per session.
+pub fn framing(root: &str) -> String {
+    format!(
         "You are answering questions about, and editing, a personal Markdown notebook.\n\n\
          The notebook is the folder you are running in. Every note is a .md file; \
          folders are sections. Notes may start with YAML frontmatter holding title, \
@@ -159,7 +173,16 @@ pub fn build_prompt(root: &str, history: &[Turn], question: &str) -> String {
          Use the real relative path and a real line number. Cite only notes you \
          actually read. If no note was relevant, say so and omit the Sources section.\n\n\
          Notebook root: {root}\n\n"
-    );
+    )
+}
+
+/// A one-line reminder for later questions in an ACP session, which already
+/// has the full framing from its first question.
+pub const CITE_REMINDER: &str =
+    "(Remember: if you used any notes, end with a `Sources:` section of `relative/path.md:line` entries.)";
+
+pub fn build_prompt(root: &str, history: &[Turn], question: &str) -> String {
+    let framing = framing(root);
     let tail = format!("User: {}\n", clip(question.trim(), MAX_PROMPT_CHARS / 2));
 
     // Fill the space left over with as much of the thread as fits, newest first.
@@ -434,6 +457,10 @@ fn run(
 
 /// Ask a question about the notebook.
 pub fn ask(settings: &AppSettings, history: &[Turn], question: &str) -> CopilotReply {
+    ask_with(settings, history, question, &[], None)
+}
+
+pub fn ask_with(settings: &AppSettings, history: &[Turn], question: &str, attachments: &[String], inbox: Option<&Path>) -> CopilotReply {
     if settings.notebook_root.trim().is_empty() {
         return CopilotReply::err("Open a notebook first.");
     }
@@ -443,7 +470,7 @@ pub fn ask(settings: &AppSettings, history: &[Turn], question: &str) -> CopilotR
     }
 
     let prompt = build_prompt(&settings.notebook_root, history, question);
-    let args = build_args(settings, &prompt);
+    let args = build_args_with(settings, &prompt, attachments, inbox);
 
     match run(settings, root, &args, ASK_TIMEOUT) {
         Err(why) => CopilotReply::err(why),
@@ -493,6 +520,16 @@ fn finding(label: &str, value: impl Into<String>, problem: bool) -> Finding {
 /// Built before the feature was finished rather than after it had failed three
 /// times, which is the lesson the OneNote import taught this codebase.
 pub fn check(settings: &AppSettings) -> Vec<Finding> {
+    let mut out = check_basics(settings);
+    if out.iter().any(|f| f.problem) {
+        return out;
+    }
+    out.push(probe(settings));
+    out
+}
+
+/// Everything that can be known without starting Copilot.
+pub fn check_basics(settings: &AppSettings) -> Vec<Finding> {
     let mut out = Vec::new();
     out.push(finding("Command", binary(settings), false));
 
@@ -521,35 +558,29 @@ pub fn check(settings: &AppSettings) -> Vec<Finding> {
         false,
     ));
 
-    // The real test: does a trivial prompt come back?
+    out
+}
+
+/// The real test for the older `-p` path: does a trivial prompt come back?
+/// This costs a premium request, so it only runs when ACP is unavailable.
+pub fn probe(settings: &AppSettings) -> Finding {
     let root = Path::new(&settings.notebook_root);
-    let probe = build_args(settings, "Reply with exactly: ready");
-    match run(settings, root, &probe, CHECK_TIMEOUT) {
+    let args = build_args(settings, "Reply with exactly: ready");
+    match run(settings, root, &args, CHECK_TIMEOUT) {
+        Err(why) => finding("Test question", why, true),
         Ok(output) => {
             let text = clean_output(&String::from_utf8_lossy(&output.stdout));
             let stderr = clean_output(&String::from_utf8_lossy(&output.stderr));
-            if output.status.success() {
-                let empty = text.is_empty();
-                out.push(finding(
-                    "Test question",
-                    if empty { "answered, but with nothing in it".to_string() } else { text },
-                    empty,
-                ));
+            if !output.status.success() {
+                let detail = if stderr.is_empty() { text } else { stderr };
+                finding("Test question", format!("exited with {} — {detail}", output.status), true)
+            } else if text.is_empty() {
+                finding("Test question", "answered, but with nothing in it", true)
             } else {
-                out.push(finding(
-                    "Test question",
-                    format!(
-                        "exited with {} — {}",
-                        output.status,
-                        if stderr.is_empty() { text } else { stderr }
-                    ),
-                    true,
-                ));
+                finding("Test question", text, false)
             }
         }
-        Err(why) => out.push(finding("Test question", why, true)),
     }
-    out
 }
 
 #[cfg(test)]
@@ -578,6 +609,16 @@ mod tests {
         for command in ["rm", "del", "Remove-Item", "git push"] {
             assert!(args.contains(&format!("--deny-tool=shell({command})")), "{command} in {args}");
         }
+    }
+
+    #[test]
+    fn attachments_travel_with_the_staging_folder_added() {
+        let args = build_args_with(&settings(), "q", &["/inbox/a.md".into()], Some(Path::new("/inbox")));
+        assert!(args.contains(&"--add-dir=/inbox".to_string()));
+        assert!(args.contains(&"--attachment=/inbox/a.md".to_string()));
+        // No attachments, no extra directory.
+        let bare = build_args_with(&settings(), "q", &[], Some(Path::new("/inbox")));
+        assert!(!bare.iter().any(|a| a.starts_with("--add-dir")));
     }
 
     #[test]
