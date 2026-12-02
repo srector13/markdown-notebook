@@ -59,15 +59,22 @@
   // Building markdown-it costs real time and the first render happens well
   // after first paint, so it is deferred exactly as the preload deferred it.
 
-  let mdInstance = null;
+  // Two instances, differing only in whether raw HTML passes through.
+  //
+  // `html: true` is right for a note: it is the user's own file, and hand-written
+  // HTML in a note is a feature. It is wrong for text that merely arrived —
+  // a model's answer, say — because the renderer's output lands in the app's
+  // own privileged context, where a script tag would reach `window.api`.
+  const mdInstances = { true: null, false: null };
 
-  function getMd() {
-    if (mdInstance) return mdInstance;
+  function getMd(allowHtml = true) {
+    const key = String(!!allowHtml);
+    if (mdInstances[key]) return mdInstances[key];
 
     const hljs = window.hljs;
 
     const md = window.markdownit({
-      html: true,
+      html: !!allowHtml,
       linkify: true,
       breaks: true,
       highlight: (str, lang) => {
@@ -327,8 +334,8 @@
     // languages in the app's dropdown outside that set, and their grammar
     // files (loaded from index.html) register themselves against `hljs`.
 
-    mdInstance = md;
-    return mdInstance;
+    mdInstances[key] = md;
+    return md;
   }
 
   // Does this link target something to open with the system rather than to
@@ -400,11 +407,24 @@
     // (run after stripping TOC)
     body = body.replace(/^([ \t]*\r?\n)*#[ \t]+.+(\r?\n|$)/, '');
 
-    return getMd().render(body, {
+    return getMd(true).render(body, {
       resourceBase: (opts && opts.resourceBase) || '',
       lineMap: buildLineMap(text, body),
     });
   }
 
-  window.NotebookMarkdown = { render, resolvePath, toAssetUrl, buildLineMap, isFileTarget };
+  // Markdown from somewhere other than one of the user's own notes — a Copilot
+  // answer, for instance. Same rendering, but raw HTML is escaped rather than
+  // emitted, and none of the note-specific stripping applies because there is
+  // no frontmatter, TOC line or title to remove.
+  function renderUntrusted(text, opts) {
+    return getMd(false).render(String(text || ''), {
+      resourceBase: (opts && opts.resourceBase) || '',
+      lineMap: [],
+    });
+  }
+
+  window.NotebookMarkdown = {
+    render, renderUntrusted, resolvePath, toAssetUrl, buildLineMap, isFileTarget,
+  };
 })();

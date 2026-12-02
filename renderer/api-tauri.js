@@ -156,6 +156,8 @@
     // Local AI (Ollama / LM Studio) — optional, disabled by default
     aiListModels: () => invoke('ai_list_models'),
     aiTransform: (mode, text) => invoke('ai_transform', { mode, text }),
+    copilotAsk: (question, history) => invoke('copilot_ask', { question, history }),
+    copilotCheck: () => invoke('copilot_check'),
     aiComplete: (context) => invoke('ai_complete', { context }),
 
     // Inline actions in renderer

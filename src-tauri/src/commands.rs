@@ -2055,3 +2055,70 @@ mod tests {
         assert!(!is_windows_path("C:"));
     }
 }
+
+// ===========================================================================
+// GitHub Copilot CLI
+// ===========================================================================
+
+/// One answer, with the notes it drew on.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopilotAnswer {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub sources: Vec<crate::copilot::Citation>,
+}
+
+#[tauri::command]
+pub async fn copilot_ask(
+    state: State<'_, AppState>,
+    question: String,
+    history: Vec<crate::copilot::Turn>,
+) -> Res<CopilotAnswer> {
+    let settings = state.settings();
+    if !settings.copilot.enabled {
+        return Ok(CopilotAnswer {
+            ok: false,
+            text: None,
+            error: Some("Turn on Copilot in Settings first.".into()),
+            sources: Vec::new(),
+        });
+    }
+
+    // A turn can read a dozen notes, so it runs off the async runtime rather
+    // than parking one of its workers for minutes.
+    let reply = tauri::async_runtime::spawn_blocking(move || {
+        crate::copilot::ask(&settings, &history, &question)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(raw) = reply.text else {
+        return Ok(CopilotAnswer {
+            ok: false,
+            text: None,
+            error: reply.error,
+            sources: Vec::new(),
+        });
+    };
+
+    let (body, cited) = crate::copilot::split_sources(&raw);
+    let root = state.settings().root();
+    Ok(CopilotAnswer {
+        ok: true,
+        text: Some(body),
+        error: None,
+        sources: crate::copilot::resolve_citations(&root, cited),
+    })
+}
+
+#[tauri::command]
+pub async fn copilot_check(state: State<'_, AppState>) -> Res<Vec<crate::copilot::Finding>> {
+    let settings = state.settings();
+    tauri::async_runtime::spawn_blocking(move || crate::copilot::check(&settings))
+        .await
+        .map_err(|e| e.to_string())
+}

@@ -6,6 +6,7 @@ mod ai;
 mod attachments;
 mod capture;
 mod cli;
+mod copilot;
 mod commands;
 mod desktop;
 mod exports;
@@ -105,6 +106,9 @@ fn main() {
             commands::ai_transform,
             commands::ai_complete,
             commands::ai_list_models,
+            // GitHub Copilot CLI
+            commands::copilot_ask,
+            commands::copilot_check,
             // imports + exports
             commands::import_clipboard,
             commands::import_document,

@@ -86,12 +86,25 @@ await page.addInitScript(({ noteMd }) => {
     theme: 'light', ignoreFolders: ['templates'], templatesFolder: 'templates',
     author: '', pandocPath: '', scratchpadFile: 'scratchpad.md', autoSaveEnabled: false,
     pdfExport: { theme: 'light', pageSize: 'A4', openAfter: true, reveal: false },
+    copilot: { enabled: true, binaryPath: '', model: '', allowWrites: true },
   };
   window.api = {
     searchNotes: async (q) => (window.__searchStub || []),
     saveAttachment: async (p) => ({ success: true, fsPath: '/nb/attachments/pasted.png', relPath: 'attachments/pasted.png' }),
     importAttachmentFile: async (p) => ({ success: true, fsPath: '/nb/attachments/dropped.pdf', relPath: 'attachments/dropped.pdf' }),
     getPathForFile: (file) => '/fake/dropped.png',
+    copilotAsk: window.__copilotAskOk = async () => ({
+      ok: true,
+      text: 'You discussed the **claims migration** in two places:\n\n'
+        + '- the January standup, where the cutover date moved\n'
+        + '- the Apollo kickoff, which lists it as a dependency\n\n'
+        + 'The agreed date is `2026-03-14`.',
+      sources: [
+        { path: 'Meetings/2026-01-14.md', line: 12, fsPath: '/nb/smoke.md' },
+        { path: 'Projects/Apollo/kickoff.md', line: 3, fsPath: '/nb/smoke.md' },
+      ],
+    }),
+    copilotCheck: async () => ([{ label: 'Command', value: 'copilot', problem: false }]),
     listTrash: async () => (window.__trashStub || []),
     restoreTrashItem: async (n) => ({ success: true, restoredPath: '/nb/restored.md' }),
     deleteTrashItem: async (n) => true,
@@ -409,7 +422,45 @@ for (const t of ['light', 'dark']) {
     window.setViewMode('preview');
   });
   await page.waitForTimeout(500);
+
+  // Copilot chat: a question, an answer with citations, and a failed turn —
+  // the three states the panel actually shows.
+  await page.evaluate(() => window.openDrawerView('copilot'));
+  await page.waitForTimeout(150);
+  await shot(`${t}-copilot-empty`, { clip: { x: 1100, y: 0, width: 300, height: 900 } });
+
+  await page.fill('#copilot-input', 'Where did we talk about the claims migration?');
+  await page.click('#copilot-send');
+  await page.waitForTimeout(400);
+  await shot(`${t}-copilot-answer`, { clip: { x: 1100, y: 0, width: 300, height: 900 } });
+  contrastReport[`${t}-modals`].copilot = await probeContrast([
+    ['copilot-question', '.copilot-user'],
+    ['copilot-answer', '.copilot-assistant'],
+    ['copilot-source', '.copilot-source span'],
+    ['copilot-sources-label', '.copilot-sources-label'],
+    ['copilot-example', '.copilot-example'],
+  ]);
+
+  await page.evaluate(() => { window.api.copilotAsk = async () => ({ ok: false, error: "'copilot' was not found. Install the GitHub Copilot CLI, or set its full path in Settings." }); });
+  await page.fill('#copilot-input', 'and what did we decide?');
+  await page.click('#copilot-send');
+  await page.waitForTimeout(350);
+  await shot(`${t}-copilot-error`, { clip: { x: 1100, y: 0, width: 300, height: 900 } });
+  contrastReport[`${t}-modals`].copilotError = await probeContrast([
+    ['copilot-error', '.copilot-error'],
+  ]);
+
+  // Put the working stub back: the themes run in sequence on one page, so
+  // leaving the failing one in place would make every later theme shoot an
+  // error where its answer should be.
+  await page.evaluate(() => { window.api.copilotAsk = window.__copilotAskOk; });
+  await page.evaluate(() => { window.copilotClear(); window.openDrawerView('outline'); });
+  await page.waitForTimeout(200);
 }
 
 fs.writeFileSync(`${OUT}/contrast.json`, JSON.stringify(contrastReport, null, 2));
 console.log('DONE. Screenshots + contrast.json in', OUT);
+
+// Without this the harness writes everything and then hangs with the browser
+// still open, which looks exactly like a stuck audit.
+await browser.close();

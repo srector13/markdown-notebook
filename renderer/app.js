@@ -103,6 +103,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Set theme from settings (also initializes Mermaid with the right theme)
   applyTheme(appSettings.theme);
   applyEditorSpellcheck();
+  syncCopilotAvailability();
 
   // Platform-correct shortcut hints must be applied before anything renders
   // the tree (which binds tooltips and consumes the title attributes)
@@ -2310,6 +2311,7 @@ function initPanelLayout() {
 
   initPanelResizer('sidebar-resizer', sidebar, 'left', 'panelWidth:sidebar');
   initPanelResizer('drawer-resizer', drawer, 'right', 'panelWidth:drawer');
+  syncDrawerOffset();
 }
 
 // Generic horizontal drag-resize for a fixed-width flex panel.
@@ -2339,6 +2341,7 @@ function initPanelResizer(resizerId, panel, side, storageKey) {
     const width = side === 'left' ? (e.clientX - rect.left) : (rect.right - e.clientX);
     const clamped = Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, width));
     panel.style.width = `${clamped}px`;
+    syncDrawerOffset();
   });
 
   window.addEventListener('mouseup', () => {
@@ -2370,8 +2373,9 @@ function syncPaneToggleIcons() {
   };
   // The notebook (left sidebar) toggle lives on the left edge, not here; the
   // two drawer icons on the right light up for their open pane.
-  set('btn-open-search', drawerOpen && drawerTab === 'search');
-  set('btn-toggle-outline', drawerOpen && drawerTab === 'outline');
+  for (const [tab, spec] of Object.entries(DRAWER_TABS)) {
+    set(spec.icon, drawerOpen && drawerTab === tab);
+  }
 }
 
 function toggleSidebarCollapsed() {
@@ -2629,6 +2633,16 @@ function insertMermaidChart(chartType) {
   }
 }
 
+// The floating preview controls live in the window's bottom-right corner, so
+// they have to step aside by the drawer's width or they sit on top of it.
+function syncDrawerOffset() {
+  const drawer = document.getElementById('right-drawer');
+  const width = (!drawer || drawer.classList.contains('collapsed'))
+    ? 0
+    : drawer.getBoundingClientRect().width;
+  document.documentElement.style.setProperty('--drawer-offset', `${Math.round(width)}px`);
+}
+
 // Headings outline and Backlinks rendering
 function toggleRightDrawer() {
   const drawer = document.getElementById('right-drawer');
@@ -2639,20 +2653,36 @@ function toggleRightDrawer() {
   if (isOpen && drawerTab === 'outline') {
     updateOutlineAndBacklinks();
   }
+  syncDrawerOffset();
   syncPaneToggleIcons();
 }
 
-// The drawer hosts two views — the note outline and the search results —
-// picked by the two toolbar icons. The header just labels the current one.
-let drawerTab = localStorage.getItem('mdnb-drawer-tab') === 'search' ? 'search' : 'outline';
+// The drawer hosts three views — the note outline, the search results and the
+// Copilot chat — picked by the toolbar icons. The header just labels the one
+// you are looking at.
+const DRAWER_TABS = {
+  outline: { title: 'Outline', view: 'drawer-outline-view', icon: 'btn-toggle-outline' },
+  search: { title: 'Search', view: 'drawer-search-view', icon: 'btn-open-search' },
+  copilot: { title: 'Copilot', view: 'drawer-copilot-view', icon: 'btn-copilot' },
+};
+
+let drawerTab = DRAWER_TABS[localStorage.getItem('mdnb-drawer-tab')] ? localStorage.getItem('mdnb-drawer-tab') : 'outline';
 
 function setDrawerTab(name) {
-  drawerTab = name === 'search' ? 'search' : 'outline';
+  drawerTab = DRAWER_TABS[name] ? name : 'outline';
   try { localStorage.setItem('mdnb-drawer-tab', drawerTab); } catch {}
   const title = document.getElementById('drawer-title');
-  if (title) title.textContent = drawerTab === 'search' ? 'Search' : 'Outline';
-  document.getElementById('drawer-outline-view').style.display = drawerTab === 'outline' ? 'block' : 'none';
-  document.getElementById('drawer-search-view').style.display = drawerTab === 'search' ? 'block' : 'none';
+  if (title) title.textContent = DRAWER_TABS[drawerTab].title;
+  for (const [tab, spec] of Object.entries(DRAWER_TABS)) {
+    const view = document.getElementById(spec.view);
+    // '' rather than 'block': an inline display would beat the stylesheet, and
+    // the chat view needs to be a flex column for its composer to sit at the
+    // bottom. The other two views are block by default anyway.
+    if (view) view.style.display = tab === drawerTab ? '' : 'none';
+  }
+  // The chat is the one view that owns the drawer's full height, so its
+  // composer can sit at the bottom instead of floating under the transcript.
+  document.getElementById('right-drawer')?.classList.toggle('chat-mode', drawerTab === 'copilot');
   if (drawerTab === 'outline') updateOutlineAndBacklinks();
   syncPaneToggleIcons();
 }
@@ -2673,11 +2703,9 @@ function openDrawerView(name) {
   }
   setDrawerTab(name);
   openRightDrawer();
-  if (name === 'search') {
-    setTimeout(() => {
-      const input = document.getElementById('search-input');
-      if (input) input.focus();
-    }, 50);
+  const focusTarget = { search: 'search-input', copilot: 'copilot-input' }[name];
+  if (focusTarget) {
+    setTimeout(() => document.getElementById(focusTarget)?.focus(), 50);
   }
 }
 
@@ -2910,6 +2938,15 @@ function showSettingsModal() {
   toggleAiSettingsFields();
   updateAiProviderPlaceholder();
 
+  // GitHub Copilot CLI (optional)
+  const copilot = appSettings.copilot || {};
+  document.getElementById('settings-copilot-enabled').checked = !!copilot.enabled;
+  document.getElementById('settings-copilot-path').value = copilot.binaryPath || '';
+  document.getElementById('settings-copilot-model').value = copilot.model || '';
+  document.getElementById('settings-copilot-writes').checked = copilot.allowWrites !== false;
+  document.getElementById('copilot-diag').style.display = 'none';
+  toggleCopilotSettingsFields();
+
   // Populate the clipboard-capture target dropdown with every note (relPath)
   const targetSelect = document.getElementById('settings-clipboard-target');
   const pages = treeData ? gatherPagesRecursively(treeData) : [];
@@ -2945,6 +2982,12 @@ async function saveSettingsForm() {
     model: document.getElementById('settings-ai-model').value.trim(),
     autocomplete: document.getElementById('settings-ai-autocomplete').checked,
   };
+  const copilot = {
+    enabled: document.getElementById('settings-copilot-enabled').checked,
+    binaryPath: document.getElementById('settings-copilot-path').value.trim(),
+    model: document.getElementById('settings-copilot-model').value.trim(),
+    allowWrites: document.getElementById('settings-copilot-writes').checked,
+  };
   const spellcheck = document.getElementById('settings-spellcheck').checked;
   const keepInTray = document.getElementById('settings-keep-in-tray').checked;
 
@@ -2962,6 +3005,7 @@ async function saveSettingsForm() {
     ignoreFolders: ignore,
     autoSaveEnabled: autosave,
     ai: ai,
+    copilot: copilot,
     spellcheckEnabled: spellcheck,
     keepInTray: keepInTray,
   });
@@ -2969,6 +3013,7 @@ async function saveSettingsForm() {
   applyTheme(theme);
   toggleAutoSave(autosave);
   applyEditorSpellcheck();
+  syncCopilotAvailability();
   hideSettingsModal();
   
   // Reload view styling width
@@ -3204,6 +3249,11 @@ function submitLinkModal() {
 function toggleAiSettingsFields() {
   const on = document.getElementById('settings-ai-enabled').checked;
   document.getElementById('settings-ai-fields').style.display = on ? 'block' : 'none';
+}
+
+function toggleCopilotSettingsFields() {
+  const on = document.getElementById('settings-copilot-enabled').checked;
+  document.getElementById('settings-copilot-fields').style.display = on ? 'block' : 'none';
 }
 
 function updateAiProviderPlaceholder() {
@@ -7227,5 +7277,224 @@ async function handlePageDrop(e, dirPath, targetName) {
   if (sameSection.length || moved) {
     clearSelection();
     await refreshNotebook();
+  }
+}
+
+// ===========================================================================
+// Copilot chat
+// ===========================================================================
+//
+// A chat against the notebook, answered by the GitHub Copilot CLI running with
+// the notebook folder as its working directory. Two things make it useful
+// rather than just another chat box: the agent can read the notes, so "where
+// did we talk about X" is answerable; and every answer carries the notes it
+// drew on, rendered as links straight into those notes at the right line.
+
+let copilotHistory = [];     // [{ role, text }] — replayed to give the agent the thread
+let copilotBusy = false;
+
+/// Show or hide the toolbar entry point. Called whenever settings load or change.
+function syncCopilotAvailability() {
+  const on = !!(appSettings && appSettings.copilot && appSettings.copilot.enabled);
+  const button = document.getElementById('btn-copilot');
+  if (button) button.style.display = on ? '' : 'none';
+  // Don't leave the drawer parked on a view whose button just disappeared.
+  if (!on && drawerTab === 'copilot') setDrawerTab('outline');
+}
+
+function copilotGrowInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 160) + 'px';
+}
+
+function copilotInputKey(event) {
+  // Enter sends; Shift+Enter is a newline, as in every chat the user already has.
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    copilotSend();
+  }
+}
+
+function copilotAskExample(button) {
+  const input = document.getElementById('copilot-input');
+  if (!input) return;
+  input.value = button.textContent.trim();
+  copilotSend();
+}
+
+function copilotClear() {
+  copilotHistory = [];
+  const transcript = document.getElementById('copilot-transcript');
+  if (transcript) {
+    transcript.innerHTML = '';
+    transcript.appendChild(copilotIntro());
+  }
+  copilotSetStatus('');
+}
+
+function copilotIntro() {
+  const el = document.createElement('div');
+  el.className = 'drawer-empty-hint';
+  el.id = 'copilot-intro';
+  el.innerHTML = `Ask about anything in your notebook, or tell Copilot to file something away.
+    Answers link back to the notes they came from.
+    <div class="copilot-examples">
+      <button class="copilot-example" onclick="copilotAskExample(this)">Where did we talk about the claims migration?</button>
+      <button class="copilot-example" onclick="copilotAskExample(this)">Summarise my meeting notes from last week</button>
+      <button class="copilot-example" onclick="copilotAskExample(this)">What tasks are still open across the notebook?</button>
+    </div>`;
+  return el;
+}
+
+function copilotSetStatus(text, isError = false) {
+  const el = document.getElementById('copilot-status');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('error', !!isError);
+}
+
+function copilotScrollToEnd() {
+  const transcript = document.getElementById('copilot-transcript');
+  if (transcript) transcript.scrollTop = transcript.scrollHeight;
+}
+
+/// Add a bubble and return it, so a pending one can be filled in later.
+function copilotBubble(role, bodyHtml) {
+  const transcript = document.getElementById('copilot-transcript');
+  if (!transcript) return null;
+  document.getElementById('copilot-intro')?.remove();
+  const bubble = document.createElement('div');
+  bubble.className = `copilot-turn copilot-${role}`;
+  bubble.innerHTML = bodyHtml;
+  transcript.appendChild(bubble);
+  copilotScrollToEnd();
+  return bubble;
+}
+
+/// The note links under an answer, as a block to append to the bubble.
+///
+/// `fsPath` and the line come from the backend, which has already checked that
+/// each one is a real file inside the notebook — the paths themselves were
+/// written by a language model, so they are not taken on trust.
+///
+/// Built as elements with a listener rather than as markup with an inline
+/// `onclick`: a note called "John's notes.md" cannot then break the handler,
+/// and the label never has to survive two rounds of escaping.
+function copilotSourcesBlock(sources) {
+  if (!sources || !sources.length) return null;
+
+  const block = document.createElement('div');
+  block.className = 'copilot-sources';
+  const heading = document.createElement('div');
+  heading.className = 'copilot-sources-label';
+  heading.textContent = 'Sources';
+  block.appendChild(heading);
+
+  for (const source of sources) {
+    const label = source.line ? `${source.path}:${source.line}` : source.path;
+    const button = document.createElement('button');
+    button.className = 'copilot-source';
+    button.title = `Open ${label}`;
+    button.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+    const text = document.createElement('span');
+    text.textContent = label;
+    button.appendChild(text);
+    button.addEventListener('click', () => openNoteAtLine(source.fsPath, source.line || 0));
+    block.appendChild(button);
+  }
+  return block;
+}
+
+async function copilotSend() {
+  if (copilotBusy) return;
+  const input = document.getElementById('copilot-input');
+  const question = (input?.value || '').trim();
+  if (!question) return;
+
+  input.value = '';
+  copilotGrowInput(input);
+  copilotBubble('user', escapeHtml(question).replace(/\n/g, '<br>'));
+
+  // The history sent is the thread BEFORE this question; the question itself
+  // is passed separately so the backend can frame it.
+  const history = copilotHistory.slice(-10);
+
+  copilotBusy = true;
+  document.getElementById('copilot-send')?.setAttribute('disabled', 'true');
+  copilotSetStatus('Copilot is reading your notes…');
+  const pending = copilotBubble('assistant copilot-pending', '<span class="copilot-dots"><i></i><i></i><i></i></span>');
+
+  try {
+    const reply = await window.api.copilotAsk(question, history);
+    pending?.remove();
+
+    if (!reply.ok) {
+      copilotBubble('error', escapeHtml(reply.error || 'Copilot could not answer.'));
+      copilotSetStatus('');
+      return;
+    }
+
+    const answer = reply.text || '';
+    const rendered = window.NotebookMarkdown
+      ? window.NotebookMarkdown.renderUntrusted(answer, { resourceBase: notebookRoot })
+      : escapeHtml(answer);
+    const bubble = copilotBubble('assistant', rendered);
+    if (bubble) {
+      const sources = copilotSourcesBlock(reply.sources);
+      if (sources) bubble.appendChild(sources);
+      // Links inside an answer behave like links anywhere else in the app.
+      wirePreviewLinks(bubble);
+    }
+
+    copilotHistory.push({ role: 'user', text: question });
+    copilotHistory.push({ role: 'assistant', text: answer });
+    copilotSetStatus('');
+
+    // The agent may have written a note — "file this into my meetings
+    // notebook" is half the point — so the tree has to catch up.
+    if (appSettings?.copilot?.allowWrites) {
+      await refreshNotebook();
+    }
+  } catch (err) {
+    pending?.remove();
+    copilotBubble('error', escapeHtml(String(err?.message || err)));
+    copilotSetStatus('');
+  } finally {
+    copilotBusy = false;
+    document.getElementById('copilot-send')?.removeAttribute('disabled');
+    copilotScrollToEnd();
+  }
+}
+
+/// Settings › Copilot: run the connection check and show what came back.
+///
+/// Built in from the start rather than added after the feature had failed a
+/// few times — the lesson the OneNote import taught this codebase. It ends
+/// with a real prompt, so "it says it is installed" and "it actually answers"
+/// are not the same row.
+async function copilotRunCheck() {
+  const body = document.getElementById('copilot-diag-rows');
+  const panel = document.getElementById('copilot-diag');
+  if (!body || !panel) return;
+  panel.style.display = 'block';
+  body.innerHTML = '<tr><td colspan="2">Checking…</td></tr>';
+
+  let findings;
+  try {
+    findings = await window.api.copilotCheck();
+  } catch (err) {
+    findings = [{ label: 'Check failed', value: String(err?.message || err), problem: true }];
+  }
+
+  body.innerHTML = '';
+  for (const finding of findings) {
+    const tr = document.createElement('tr');
+    if (finding.problem) tr.className = 'is-problem';
+    const label = document.createElement('td');
+    label.textContent = finding.label;
+    const value = document.createElement('td');
+    value.textContent = finding.value;
+    tr.append(label, value);
+    body.appendChild(tr);
   }
 }

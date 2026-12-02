@@ -58,6 +58,42 @@ impl Default for AiSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct CopilotSettings {
+    /// Master switch — the Copilot chat is hidden and its commands refuse
+    /// while this is false.
+    pub enabled: bool,
+    /// Path to the `copilot` executable. Empty means "on PATH".
+    ///
+    /// Configurable because the CLI is installed several different ways (npm,
+    /// winget, homebrew, a shell installer) and a managed work machine may put
+    /// it somewhere PATH does not reach — which should not need a new build to
+    /// fix.
+    pub binary_path: String,
+    /// Model to request; empty uses whatever the CLI defaults to.
+    pub model: String,
+    /// Whether the agent may create and change notes, as against only reading
+    /// them to answer questions.
+    pub allow_writes: bool,
+}
+
+impl Default for CopilotSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            binary_path: String::new(),
+            model: String::new(),
+            // On, because "file this into my meetings notebook" is half of what
+            // the chat is for; the switch exists for anyone who wants the other
+            // half only. It is scoped by the subprocess's working directory and
+            // by an unconditional deny list, and nothing runs at all until
+            // `enabled` is turned on deliberately.
+            allow_writes: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub notebook_root: String,
     pub default_page_width: String,
@@ -83,6 +119,8 @@ pub struct AppSettings {
     pub clipboard_capture_target: String,
     /// Optional local AI (Ollama / LM Studio) integration.
     pub ai: AiSettings,
+    /// Optional GitHub Copilot CLI integration.
+    pub copilot: CopilotSettings,
     /// Browser spell-check squiggles in the note editor.
     pub spellcheck_enabled: bool,
     /// Keep running in the tray (global shortcut + tools stay live) when the
@@ -120,6 +158,7 @@ impl Default for AppSettings {
             clipboard_capture_shortcut: "CommandOrControl+Shift+G".into(),
             clipboard_capture_target: String::new(),
             ai: AiSettings::default(),
+            copilot: CopilotSettings::default(),
             spellcheck_enabled: true,
             keep_in_tray: true,
         }

@@ -10,7 +10,7 @@
     "build": "cargo build --release --manifest-path src-tauri/Cargo.toml",
     "check": "cargo check --manifest-path src-tauri/Cargo.toml",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:renderer": "node tests/renderer/markdown.spec.mjs && node tests/renderer/smoke.spec.mjs darwin && node tests/renderer/smoke.spec.mjs win32 && node tests/renderer/launcher.spec.mjs && node tests/renderer/onenote.spec.mjs",
+    "test:renderer": "node tests/renderer/markdown.spec.mjs && node tests/renderer/smoke.spec.mjs darwin && node tests/renderer/smoke.spec.mjs win32 && node tests/renderer/launcher.spec.mjs && node tests/renderer/onenote.spec.mjs && node tests/renderer/copilot.spec.mjs",
     "test:ui-audit": "node tests/renderer/ui-audit.mjs",
     "fonts:sync": "node scripts/sync-fonts.mjs",
     "icons": "node scripts/render-win-icons.mjs"

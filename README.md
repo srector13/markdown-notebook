@@ -51,6 +51,11 @@ flowchart LR
 - **Bring your OneNote across.** Point the app at OneNote desktop and pick whole notebooks, sections, or individual pages: each OneNote page becomes its own note, and OneNote's sections (and section groups) become sections here. Images come with it. See [`docs/onenote-import.md`](docs/onenote-import.md).
 - **Open a note from another program.** The exe takes a path and a line — `Markdown-Notebook.exe "C:\notes\alpha.md:42"` — and opens that note scrolled to that line, in the window that is already running. Built for companion tools that scan the notebook and want a clickable result. See [`docs/command-line.md`](docs/command-line.md).
 
+## Ask about your own notes
+
+- **Copilot chat.** If you have the [GitHub Copilot CLI](https://github.com/github/copilot-cli) on your machine, a chat panel opens beside your notes and answers from them: *"where did we talk about the claims migration?"* comes back with the answer **and buttons that open the notes it came from, at the right line**. It can file things away too — *"take the notes in `C:\Temp\call.txt` and put them in my meetings notebook"* — or stay read-only if you'd rather. Off by default; needs a Copilot subscription, and it is the one feature that sends note content off your machine. See [`docs/copilot.md`](docs/copilot.md).
+- **Local AI.** Point the app at Ollama or LM Studio running on your own machine to polish a draft, summarise a note, pull out the tasks, or suggest tags — and optionally get ghost-text completions as you type. Nothing leaves your computer. Also off by default.
+
 ## Little comforts
 
 - **Link as you type.** Type `[[` in a note and a fuzzy list of your page titles pops up — pick one to drop in a link (and the target page gains a backlink).
@@ -88,6 +93,8 @@ and settings are untouched.
 ## Your files stay yours
 
 Every note is a plain `.md` text file in a folder you chose. The app adds only small housekeeping files (page ordering, trash, version history) inside that folder, all plain text and safe to commit to git. There's no account, no cloud, and no database — which also means any sync tool you already use just works.
+
+Both AI features are off until you switch them on, and they are independent. **Local AI** talks only to a model server on your own machine. **Copilot chat** is the exception to "nothing leaves your computer": answering a question means reading notes and sending their contents to GitHub's service, which is the trade that lets it search your notebook for you. Nothing else in the app makes a network request except the update check.
 
 The app also keeps one tiny reminder file in your home folder (`.markdown-notebook/last-notebook.json`) recording where your notebook lives — so even a fresh copy of the portable version reopens the right notebook. If it can't find your notebook anywhere, it simply asks again.
 
