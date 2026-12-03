@@ -53,7 +53,7 @@ flowchart LR
 
 ## Ask about your own notes
 
-- **Copilot chat.** If you have the [GitHub Copilot CLI](https://github.com/github/copilot-cli) on your machine, a chat panel opens beside your notes and answers from them: *"where did we talk about the claims migration?"* comes back with the answer **and buttons that open the notes it came from, at the right line**. It can file things away too — *"take the notes in `C:\Temp\call.txt` and put them in my meetings notebook"* — or stay read-only if you'd rather. Off by default; needs a Copilot subscription, and it is the one feature that sends note content off your machine. See [`docs/copilot.md`](docs/copilot.md).
+- **Copilot chat.** If you have the [GitHub Copilot CLI](https://github.com/github/copilot-cli) on your machine, a chat panel opens beside your notes and answers from them: *"where did we talk about the claims migration?"* comes back with the answer **and buttons that open the notes it came from, at the right line**. It can file things away too — *"take the notes in `C:\Temp\call.txt` and put them in my meetings notebook"* — or stay read-only if you'd rather. Off by default; needs a Copilot subscription, and it is the one feature that sends note content off your machine. Save your own **prompts** (*"add a TL;DR to the top of this note"*) and **agents** (*"file the meeting overviews I attach into Meetings"*) and they're one click away in the chat. See [`docs/copilot.md`](docs/copilot.md).
 - **Local AI.** Point the app at Ollama or LM Studio running on your own machine to polish a draft, summarise a note, pull out the tasks, or suggest tags — and optionally get ghost-text completions as you type. Nothing leaves your computer. Also off by default.
 
 ## Little comforts
@@ -64,7 +64,8 @@ flowchart LR
 - **Spell check.** Misspelled words get the familiar red underline; right-click one for suggested corrections or to add it to your dictionary.
 - **Clipboard capture.** A second global shortcut (⌘⇧G / Ctrl+Shift+G) files whatever's on your clipboard straight into a note with no window at all — copy, press, done.
 - **Quick capture.** A system-wide shortcut (⌘⇧N / Ctrl+Shift+N) pops up a small note-jotting window from anywhere — even when the app is in the background — and files what you type into today's daily note.
-- **Six looks.** Light, Dark, Midnight, Forest, Sepia, or follow your system.
+- **Seven looks, your colour.** Light, Dark, OLED Dark (true black), Midnight, Forest, Sepia, or follow your system — and pick an accent colour to override the theme's own. A colour that would be hard to read is nudged until it isn't.
+- **A formatting bar that stays out of the way.** In Edit and Split it floats, centred, over the top of the editor; in Preview it's gone.
 - **A safety net.** Deleted notes go to a built-in trash you can restore from, and the app quietly keeps earlier versions of each note so you can bring back last Tuesday's wording.
 - **Keyboard friendly.** Shortcuts adapt to Mac and Windows conventions, and a shortcut reference lives right in the app.
 

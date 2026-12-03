@@ -321,6 +321,7 @@ function closeTopOverlay() {
 const THEMES = {
   light:    { base: 'light', mermaid: 'default', label: 'Light' },
   dark:     { base: 'dark',  mermaid: 'dark',    label: 'Dark' },
+  oled:     { base: 'dark',  mermaid: 'dark',    label: 'OLED Dark' },
   midnight: { base: 'dark',  mermaid: 'dark',    label: 'Midnight' },
   forest:   { base: 'dark',  mermaid: 'dark',    label: 'Forest' },
   sepia:    { base: 'light', mermaid: 'neutral', label: 'Sepia' },
@@ -362,6 +363,117 @@ function applyTheme(theme) {
       renderMarkdownPreview();
     }
   }
+
+  // Readability of a chosen accent depends on the theme behind it, so the
+  // accent is worked out again whenever the theme changes.
+  applyAccent(appSettings && appSettings.accentColor);
+}
+
+// --- Accent colour ----------------------------------------------------------
+//
+// The theme supplies an accent; the user may choose another. A chosen colour
+// is used as-is when it reads at 4.5:1 or better against every surface it
+// sits on, and is otherwise lightened (dark themes) or darkened (light
+// themes) a step at a time until it does, so a pale yellow on a white theme
+// can never make links unreadable. Text on accent-filled buttons takes
+// whichever of near-black or white contrasts more with the final colour.
+
+const ACCENT_VARS = ['--accent-blue', '--accent-glow', '--text-inverse', '--code-inline-text', '--tint-rgb'];
+
+function parseColor(value) {
+  const v = String(value || '').trim();
+  let m = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (m) {
+    const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
+  }
+  m = v.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) {
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+  }
+  return null;
+}
+
+function compositeOver(fg, bg) {
+  const a = fg[3] == null ? 1 : fg[3];
+  return [0, 1, 2].map((i) => Math.round(fg[i] * a + bg[i] * (1 - a)));
+}
+
+function relativeLuminance(rgb) {
+  const [r, g, b] = rgb.slice(0, 3).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a, b) {
+  const [l1, l2] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+function toHex(rgb) {
+  return '#' + rgb.slice(0, 3).map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('');
+}
+
+/// Work out the accent to use on surfaces `surfaces` (opaque RGB triples).
+/// Pure, so the rule can be tested without a page.
+function readableAccent(color, surfaces, isDarkTheme) {
+  let rgb = parseColor(color);
+  if (!rgb) return null;
+  rgb = rgb.slice(0, 3).map(Math.round);
+  const toward = isDarkTheme ? [255, 255, 255] : [0, 0, 0];
+  const darkInk = [17, 17, 16];
+  const lightInk = [255, 255, 255];
+  const bestInk = (c) => Math.max(contrastRatio(c, darkInk), contrastRatio(c, lightInk));
+  // Two tests: text in the accent on every surface, and text on an accent-
+  // filled button. A mid-luminance colour (around violet) fails the second
+  // with either ink; moving it the same way as the first test fixes both.
+  let adjusted = false;
+  for (let step = 0; step < 40; step++) {
+    const readable = Math.min(...surfaces.map((s) => contrastRatio(rgb, s))) >= 4.5;
+    if (readable && bestInk(rgb) >= 4.5) break;
+    // Rounded every step: the colour checked is exactly the colour used.
+    // At least one unit of movement, so a near-target colour cannot stall.
+    rgb = rgb.map((c, i) => {
+      const next = Math.round(c + (toward[i] - c) * 0.06);
+      return next === c && c !== toward[i] ? c + Math.sign(toward[i] - c) : next;
+    });
+    adjusted = true;
+  }
+  const ink = contrastRatio(rgb, darkInk) >= contrastRatio(rgb, lightInk) ? darkInk : lightInk;
+  return { rgb, hex: toHex(rgb), ink: toHex(ink), adjusted };
+}
+
+let accentState = { adjusted: false, hex: '' };
+
+function applyAccent(color) {
+  const body = document.body;
+  ACCENT_VARS.forEach((v) => body.style.removeProperty(v));
+  accentState = { adjusted: false, hex: '' };
+  if (!color) return accentState;
+
+  const cs = getComputedStyle(body);
+  const bg = (parseColor(cs.getPropertyValue('--bg-primary')) || [0, 0, 0, 1]).slice(0, 3);
+  const over = (name) => compositeOver(parseColor(cs.getPropertyValue(name)) || [...bg, 1], bg);
+  // Everything accent-coloured text sits on: the canvas, the panels, menus
+  // and the inline-code chip.
+  const surfaces = [bg, over('--bg-secondary'), over('--menu-bg'), over('--chip-bg')];
+  const result = readableAccent(color, surfaces, relativeLuminance(bg) < 0.2);
+  if (!result) return accentState;
+
+  body.style.setProperty('--accent-blue', result.hex);
+  body.style.setProperty('--accent-glow', `rgba(${result.rgb.join(', ')}, 0.16)`);
+  body.style.setProperty('--text-inverse', result.ink);
+  body.style.setProperty('--code-inline-text', result.hex);
+  // Dark and OLED keep their neutral grey selection; the others tint
+  // selection with their accent, so they follow the chosen one.
+  if (!['dark', 'oled'].includes(body.dataset.theme)) {
+    body.style.setProperty('--tint-rgb', result.rgb.join(', '));
+  }
+  accentState = { adjusted: result.adjusted, hex: result.hex };
+  return accentState;
 }
 
 // Mermaid theme to use for each exportable document theme
@@ -458,11 +570,21 @@ async function refreshNotebook(resetActiveNote = false) {
     if (node || isTemplatePath(activeNote)) {
       if (!resetActiveNote) {
         // Just refresh preview rendering in case file content changed
+        // The file changed on disk (another app, or Copilot editing it).
+        // Take the new text whenever there are no unsaved edits here, in any
+        // view; with unsaved edits, keep the user's text — saving wins.
         const refreshedText = await window.api.readNote(activeNote);
-        if (viewMode === 'preview' && refreshedText !== noteOriginalContent) {
+        if (refreshedText !== noteOriginalContent && noteContent === noteOriginalContent) {
+          const editor = document.getElementById('note-editor');
+          const caret = editor ? [editor.selectionStart, editor.selectionEnd, editor.scrollTop] : null;
           noteContent = refreshedText;
           noteOriginalContent = refreshedText;
           renderActiveNote();
+          if (editor && caret && viewMode !== 'preview') {
+            const end = editor.value.length;
+            editor.setSelectionRange(Math.min(caret[0], end), Math.min(caret[1], end));
+            editor.scrollTop = caret[2];
+          }
         }
       }
     } else {
@@ -497,6 +619,8 @@ async function openNotebookFolder() {
       activeNote = '';
       
       await refreshNotebook();
+      // Prompts and agents live in the notebook: show the new notebook's.
+      if (appSettings?.copilot?.enabled) copilotLoadFlows();
     }
   } catch (err) {
     alert("Error selecting notebook folder: " + err.message);
@@ -1479,9 +1603,9 @@ function setViewMode(mode, options = {}) {
   document.getElementById(`btn-mode-${mode}`).classList.add('active');
 
   const formatTools = document.getElementById('editor-format-tools');
-  // The formatting row exists only while editing, so the top bar keeps one
-  // shape in every mode.
-  const formatBar = document.getElementById('format-bar');
+  // Formatting floats over the editor only while editing, so the top bar
+  // keeps one shape in every mode.
+  const formatBar = document.getElementById('format-pill');
 
   if (mode === 'preview') {
     container.className = 'preview-mode';
@@ -1497,6 +1621,11 @@ function setViewMode(mode, options = {}) {
     formatTools.style.display = 'flex';
     if (formatBar) formatBar.style.display = 'flex';
   }
+
+  positionFormatPill();
+  // And again once anything else done in this same moment (opening the
+  // overview, say) has settled, which a size watcher alone would miss.
+  requestAnimationFrame(positionFormatPill);
 
   // Update page width style rules
   container.classList.remove('page-width-wide', 'page-width-full');
@@ -2681,7 +2810,10 @@ function setDrawerTab(name) {
   const chatActions = document.getElementById('copilot-head-actions');
   if (chatActions) chatActions.hidden = drawerTab !== 'copilot';
   // Connect when the chat is first shown, so the model list is ready to pick.
-  if (drawerTab === 'copilot' && appSettings?.copilot?.enabled) copilotEnsureConnected();
+  if (drawerTab === 'copilot' && appSettings?.copilot?.enabled) {
+    copilotEnsureConnected();
+    copilotLoadFlows();
+  }
   if (drawerTab === 'outline') updateOutlineAndBacklinks();
   syncPaneToggleIcons();
 }
@@ -2911,8 +3043,76 @@ async function openDailyNote() {
 }
 
 // Settings modal handles
-function showSettingsModal() {
+const SETTINGS_SECTIONS = ['general', 'appearance', 'capture', 'files', 'ai', 'copilot', 'about'];
+
+function showSettingsSection(name) {
+  const section = SETTINGS_SECTIONS.includes(name) ? name : 'general';
+  document.querySelectorAll('#settings-modal .settings-section').forEach((el) => {
+    el.hidden = el.dataset.section !== section;
+  });
+  document.querySelectorAll('#settings-modal .settings-nav-item').forEach((el) => {
+    const on = el.dataset.section === section;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  });
+  const body = document.querySelector('#settings-modal .settings-body');
+  if (body) body.scrollTop = 0;
+  try { localStorage.setItem('mdnb-settings-section', section); } catch {}
+}
+
+/// Mark the chosen swatch and explain any readability adjustment.
+function syncAccentPicker(color) {
+  const value = (color || '').toLowerCase();
+  document.getElementById('settings-accent').value = value;
+  let matched = false;
+  document.querySelectorAll('#settings-modal .accent-swatch[data-accent]').forEach((el) => {
+    const on = (el.dataset.accent || '') === value;
+    matched = matched || on;
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-checked', String(on));
+  });
+  const custom = document.querySelector('#settings-modal .accent-custom');
+  custom?.classList.toggle('selected', !matched);
+  // The colour input starts from the accent in use, not from black, so the
+  // Custom chip shows something meaningful and the picker opens near it.
+  const input = document.getElementById('settings-accent-custom');
+  if (input) {
+    const inUse = parseColor(value) || parseColor(getComputedStyle(document.body).getPropertyValue('--accent-blue'));
+    if (inUse) input.value = toHex(inUse);
+  }
+  const note = document.getElementById('settings-accent-note');
+  if (note) {
+    note.textContent = !value
+      ? 'Used for buttons, links, the selected note and focus rings. The theme\'s own accent unless you pick one.'
+      : accentState.adjusted
+        ? `Adjusted to ${accentState.hex} on this theme so text in this colour stays readable.`
+        : 'Used for buttons, links, the selected note and focus rings.';
+  }
+}
+
+/// Show a colour straight away. Cancel puts the saved one back.
+function previewAccent(color) {
+  applyAccent(color);
+  syncAccentPicker(color);
+}
+
+function initAccentSwatches() {
+  document.querySelectorAll('#settings-modal .accent-swatch[data-accent]').forEach((el) => {
+    el.addEventListener('click', () => previewAccent(el.dataset.accent));
+  });
+}
+document.addEventListener('DOMContentLoaded', initAccentSwatches);
+
+function showSettingsModal(section) {
   const modal = document.getElementById('settings-modal');
+  let start = section;
+  if (!start) { try { start = localStorage.getItem('mdnb-settings-section'); } catch {} }
+  showSettingsSection(start || 'general');
+  syncAccentPicker(appSettings.accentColor || '');
+  window.api.getAppVersion?.().then((v) => {
+    const el = document.getElementById('settings-version');
+    if (el) el.textContent = v;
+  }).catch(() => {});
   document.getElementById('settings-page-width').value = appSettings.defaultPageWidth;
   document.getElementById('settings-mermaid-zoom').value = appSettings.defaultMermaidZoom;
   document.getElementById('settings-theme').value = appSettings.theme || 'system';
@@ -2960,6 +3160,8 @@ function showSettingsModal() {
 
 function hideSettingsModal() {
   document.getElementById('settings-modal').classList.remove('active');
+  // Undo an accent that was only being previewed.
+  applyAccent(appSettings && appSettings.accentColor);
 }
 
 async function saveSettingsForm() {
@@ -2989,8 +3191,10 @@ async function saveSettingsForm() {
   };
   const spellcheck = document.getElementById('settings-spellcheck').checked;
   const keepInTray = document.getElementById('settings-keep-in-tray').checked;
+  const accentColor = document.getElementById('settings-accent').value;
 
   appSettings = await window.api.saveSettings({
+    accentColor: accentColor,
     defaultPageWidth: width,
     defaultMermaidZoom: zoom,
     theme: theme,
@@ -5538,6 +5742,7 @@ function handlePaletteSearch() {
     { label: 'Toggle Raw Source Editor', subtitle: 'Action: /edit', action: () => setViewMode('edit') },
     { label: 'Toggle Side-by-Side Split View', subtitle: 'Action: /split', action: () => setViewMode('split') },
     { label: 'Manage Note Templates', subtitle: 'Action: /templates', action: () => showTemplatesModal() },
+    { label: 'Manage Copilot Prompts and Agents', subtitle: 'Action: /flows', action: () => showFlowsModal() },
     { label: 'Open Mermaid Diagram Builder', subtitle: 'Action: /diagram', action: () => showMermaidBuilder() },
     { label: 'Toggle Sidebar (Notes Directory)', subtitle: 'Action: /sidebar', action: () => toggleSidebarCollapsed() },
     { label: 'View Keyboard Shortcuts', subtitle: 'Action: /shortcuts', action: () => showShortcutsModal() },
@@ -5893,11 +6098,15 @@ function showNotebookMenu(event) {
     theme('system', 'Match system'),
     theme('light', 'Light'),
     theme('dark', 'Dark'),
+    theme('oled', 'OLED Dark'),
     theme('midnight', 'Midnight'),
     theme('forest', 'Forest'),
     theme('sepia', 'Sepia'),
     null,
     { label: 'Templates', enabled: !!notebookRoot, action: () => showTemplatesModal() },
+    ...(appSettings?.copilot?.enabled
+      ? [{ label: 'Prompts and agents…', enabled: !!notebookRoot, title: 'Your own Copilot prompts and agents', action: () => showFlowsModal() }]
+      : []),
     { label: 'Trash', enabled: !!notebookRoot, action: () => showTrashModal() },
     null,
     { label: 'Settings', enabled: true, hint: 'Cmd+,', action: () => showSettingsModal() },
@@ -5937,6 +6146,49 @@ function openInsertPicker(id, event) {
   event?.stopPropagation?.();
   toggleEditorDropdown(id, { stopPropagation() {}, currentTarget: null });
 }
+
+/// Centre the floating formatting toolbar on the editor.
+///
+/// The editor pane clips its overflow, which would cut off the toolbar's
+/// menus, so the pill lives in the note column and is placed here: centred
+/// on the editor (the whole column in Edit, the editor half in Split), just
+/// below the find bar when that is open, and hidden whenever the editor is.
+function positionFormatPill() {
+  const pill = document.getElementById('format-pill');
+  const pane = document.getElementById('editor-pane');
+  const canvas = document.getElementById('content-canvas');
+  if (!pill || !pane || !canvas || pill.style.display === 'none') return;
+  const p = pane.getBoundingClientRect();
+  const c = canvas.getBoundingClientRect();
+  if (p.width === 0 || p.height === 0) {
+    pill.style.visibility = 'hidden';
+    return;
+  }
+  pill.style.visibility = '';
+  const find = document.getElementById('find-replace-bar');
+  const findOpen = find && find.offsetParent !== null && find.getBoundingClientRect().height > 0;
+  const top = (findOpen ? find.getBoundingClientRect().bottom : p.top) - c.top + 8;
+  const width = pill.getBoundingClientRect().width;
+  const centre = p.left - c.left + p.width / 2;
+  // Keep it inside the column if the editor half is narrower than the pill.
+  const left = Math.max(8 + width / 2, Math.min(centre, c.width - 8 - width / 2));
+  pill.style.top = `${Math.round(top)}px`;
+  pill.style.left = `${Math.round(left)}px`;
+}
+
+(function watchEditorForPill() {
+  const start = () => {
+    const pane = document.getElementById('editor-pane');
+    if (pane && window.ResizeObserver) new ResizeObserver(positionFormatPill).observe(pane);
+    const find = document.getElementById('find-replace-bar');
+    if (find && window.MutationObserver) {
+      new MutationObserver(positionFormatPill).observe(find, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    }
+    window.addEventListener('resize', positionFormatPill);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
 
 /// "Today · Dec 2" above the tree.
 function updateTodayRow() {
@@ -7435,6 +7687,12 @@ function copilotGrowInput(el) {
 }
 
 function copilotInputKey(event) {
+  // "/" in an empty box opens the prompts and agents menu.
+  if (event.key === '/' && !event.target.value && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    copilotShowFlowsMenu(null);
+    return;
+  }
   // Enter sends; Shift+Enter is a newline, as in every chat the user already has.
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
@@ -7971,12 +8229,37 @@ function copilotSourcesBlock(sources) {
 
 // --- sending ------------------------------------------------------------------
 
-function copilotUserBubble(question, attachments) {
+function copilotUserBubble(question, attachments, meta = {}) {
   const bubble = copilotBubble('user', '');
   if (!bubble) return;
-  const text = document.createElement('div');
-  text.textContent = question;
-  bubble.appendChild(text);
+  if (meta.flowName || meta.agentName) {
+    const tags = document.createElement('div');
+    tags.className = 'copilot-turn-tags';
+    for (const [kind, name] of [['prompt', meta.flowName], ['agent', meta.agentName]]) {
+      if (!name) continue;
+      const tag = document.createElement('span');
+      tag.className = `copilot-flow-tag ${kind}`;
+      tag.innerHTML = copilotFlowIcon(kind);
+      tag.appendChild(document.createTextNode(name));
+      tags.appendChild(tag);
+    }
+    bubble.appendChild(tags);
+  }
+  if (meta.flowName) {
+    // A saved prompt can run long: keep the bubble short, the text one click away.
+    const details = document.createElement('details');
+    details.className = 'copilot-flow-text';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Show prompt';
+    const text = document.createElement('div');
+    text.textContent = question;
+    details.append(summary, text);
+    bubble.appendChild(details);
+  } else {
+    const text = document.createElement('div');
+    text.textContent = question;
+    bubble.appendChild(text);
+  }
   if (attachments.length) {
     const row = document.createElement('div');
     row.className = 'copilot-atts sent';
@@ -7991,18 +8274,24 @@ function copilotUserBubble(question, attachments) {
   }
 }
 
-async function copilotSend() {
+/// Ask Copilot. With no options it sends what is in the box; a prompt from
+/// the bolt menu passes its filled-in text as `question` and its `flowName`.
+async function copilotSend(options = {}) {
   if (copilotBusy) return;
   const input = document.getElementById('copilot-input');
-  const question = (input?.value || '').trim();
+  const fromFlow = typeof options.question === 'string';
+  const question = (fromFlow ? options.question : (input?.value || '')).trim();
   if (!question) return;
 
   const attachments = copilotAttachments.slice();
-  input.value = '';
-  copilotGrowInput(input);
+  if (!fromFlow && input) {
+    input.value = '';
+    copilotGrowInput(input);
+  }
   copilotAttachments = [];
   copilotRenderAttachments();
-  copilotUserBubble(question, attachments);
+  const agent = copilotAgent ? { name: copilotAgent.name, body: copilotAgent.body } : null;
+  copilotUserBubble(question, attachments, { flowName: options.flowName, agentName: agent?.name });
   // The thread BEFORE this question; only the -p path replays it.
   const history = copilotHistory.slice(-10);
 
@@ -8017,13 +8306,13 @@ async function copilotSend() {
   copilotSetStatus(conn.mode === 'prompt' ? 'Copilot is working…' : '');
 
   try {
-    let reply = await window.api.copilotSend(question, attachments, history);
+    let reply = await window.api.copilotSend(question, attachments, history, agent);
     // Live progress turned out to be unavailable: the backend has switched to
     // the one-shot path, so the same question goes again that way.
     if (!reply.ok && reply.retryLegacy) {
       copilotConn.mode = 'prompt';
       copilotNotice('Live progress isn\'t available with this Copilot CLI, so answers arrive all at once.');
-      reply = await window.api.copilotSend(question, attachments, history);
+      reply = await window.api.copilotSend(question, attachments, history, agent);
     }
     waiting.remove();
     if (!reply.ok) {
@@ -8060,8 +8349,362 @@ async function copilotClear() {
     transcript.innerHTML = '';
     transcript.appendChild(copilotIntro());
   }
+  copilotAgent = null;
+  copilotRenderAgent();
+  copilotRenderIntroFlows();
   copilotSetStatus('');
   try { await window.api.copilotNewChat?.(); } catch {}
+}
+
+// --- prompts and agents ("flows") ---------------------------------------------
+//
+// The user's own prompts and agents, kept as Markdown files in the notebook's
+// .flows folder and edited in the manager below. A prompt runs once: it is
+// sent (or put in the box to edit), with {{note}} and friends filled in from
+// what is open. An agent stays on: its instructions go with every question
+// until it is switched off or the conversation is cleared.
+
+let copilotFlows = [];
+let copilotAgent = null; // { id, name, body } while an agent is switched on
+
+async function copilotLoadFlows() {
+  if (!window.api.listFlows || !notebookRoot) {
+    copilotFlows = [];
+  } else {
+    try { copilotFlows = (await window.api.listFlows()) || []; } catch { copilotFlows = []; }
+  }
+  // Prompts first, then agents, each alphabetical — the order the menus show.
+  copilotFlows.sort((a, b) => ((a.kind === 'agent') - (b.kind === 'agent'))
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  // An agent that was edited picks up its new instructions; a deleted one goes off.
+  if (copilotAgent) {
+    const fresh = copilotFlows.find((f) => f.id === copilotAgent.id && f.kind === 'agent');
+    copilotAgent = fresh ? { id: fresh.id, name: fresh.name, body: fresh.body } : null;
+  }
+  copilotRenderAgent();
+  copilotRenderIntroFlows();
+  return copilotFlows;
+}
+
+function copilotFlowIcon(kind) {
+  return kind === 'agent'
+    ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="16" height="12" rx="3"/><line x1="12" y1="3" x2="12" y2="7"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>'
+    : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+}
+
+/// The bolt menu in the composer: prompts, then agents, then the manager.
+function copilotShowFlowsMenu(event) {
+  if (event?.stopPropagation) event.stopPropagation();
+  const prompts = copilotFlows.filter((f) => f.kind !== 'agent');
+  const agents = copilotFlows.filter((f) => f.kind === 'agent');
+  const items = [];
+  if (prompts.length) {
+    items.push({ header: 'Prompts' });
+    for (const f of prompts) {
+      items.push({ label: f.name, enabled: !copilotBusy, title: f.description || '', action: () => copilotUseFlow(f.id) });
+    }
+  }
+  if (agents.length) {
+    if (items.length) items.push(null);
+    items.push({ header: 'Agents' });
+    for (const f of agents) {
+      items.push({ label: f.name, enabled: true, checked: copilotAgent?.id === f.id, title: f.description || '', action: () => copilotUseFlow(f.id) });
+    }
+  }
+  if (!items.length) {
+    items.push({ label: 'Add the two examples', enabled: !!notebookRoot, title: 'A TL;DR prompt and a meeting-importer agent', action: () => flowsAddExamples() });
+  }
+  items.push(null);
+  items.push({ label: 'Manage prompts and agents…', enabled: !!notebookRoot, action: () => showFlowsModal() });
+  // From the keyboard ("/"), anchor to the bolt button rather than the box.
+  const anchor = document.getElementById('copilot-flows-btn');
+  const e = event && event.currentTarget && event.currentTarget.id === 'copilot-flows-btn'
+    ? event
+    : { currentTarget: anchor, target: anchor, stopPropagation() {} };
+  showMenuFor(e, items);
+  // The composer sits at the bottom of the window: open upwards when needed.
+  const menu = document.getElementById('tab-context-menu');
+  if (menu && anchor) {
+    const r = anchor.getBoundingClientRect();
+    const h = menu.getBoundingClientRect().height;
+    if (r.bottom + 4 + h > window.innerHeight - 8) menu.style.top = `${Math.max(4, r.top - h - 4)}px`;
+    menu.classList.add('copilot-flows-menu');
+  }
+}
+
+async function copilotUseFlow(id) {
+  const flow = copilotFlows.find((f) => f.id === id);
+  if (!flow) return;
+  if (flow.kind === 'agent') {
+    copilotAgent = copilotAgent?.id === flow.id ? null : { id: flow.id, name: flow.name, body: flow.body };
+    copilotRenderAgent();
+    document.getElementById('copilot-input')?.focus();
+    return;
+  }
+  const filled = copilotFillVars(flow.body);
+  if (filled.error) { showToast(filled.error, 'error'); return; }
+  const input = document.getElementById('copilot-input');
+  if (flow.run === 'edit') {
+    if (input) {
+      input.value = filled.text;
+      copilotGrowInput(input);
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+    return;
+  }
+  // Copilot reads the note from disk, so it has to see what is on screen.
+  if (filled.usesNote) await saveActiveNote();
+  await copilotSend({ question: filled.text, flowName: flow.name });
+}
+
+/// The open note as a notebook-relative path, or '' when none is open.
+function copilotActiveRelPath() {
+  if (!activeNote || !notebookRoot || !activeNote.startsWith(notebookRoot)) return '';
+  return activeNote.slice(notebookRoot.length).replace(/^[/\\]+/, '').replace(/\\/g, '/');
+}
+
+/// Fill a prompt's placeholders from what is open right now.
+///
+/// Returns { text, usesNote } or { error } when the prompt needs a note and
+/// none is open — sending "{{note}}" literally would have Copilot guess.
+function copilotFillVars(body) {
+  const rel = copilotActiveRelPath();
+  const needsNote = /\{\{\s*(note|title)\s*\}\}/i.test(body);
+  if (needsNote && !rel) return { error: 'Open a note first — this prompt works on the open note.' };
+  const node = activeNote ? findNodeByPath(treeData, activeNote) : null;
+  const title = node ? node.title : (activeNote ? pathBasename(activeNote, '.md') : '');
+  const section = rel ? rel.split('/').slice(0, -1).join('/') : (activeSection?.relPath || '');
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const values = {
+    note: rel,
+    title,
+    section: section || 'the top level of the notebook',
+    date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    weekday: now.toLocaleDateString(undefined, { weekday: 'long' }),
+  };
+  const text = body.replace(/\{\{\s*(note|title|section|date|weekday)\s*\}\}/gi, (_, k) => values[k.toLowerCase()]);
+  return { text: text.trim(), usesNote: needsNote };
+}
+
+function copilotRenderAgent() {
+  const host = document.getElementById('copilot-agent');
+  if (!host) return;
+  host.innerHTML = '';
+  host.hidden = !copilotAgent;
+  const input = document.getElementById('copilot-input');
+  if (input) input.placeholder = copilotAgent ? `Ask the ${copilotAgent.name} agent, or drop files here…` : 'Ask about your notes, or drop files here…';
+  if (!copilotAgent) return;
+  const chip = document.createElement('span');
+  chip.className = 'copilot-agent-chip';
+  chip.title = 'This agent\'s instructions go with every question';
+  chip.innerHTML = `${copilotFlowIcon('agent')}<span class="k">Agent</span><span class="n"></span>`;
+  chip.querySelector('.n').textContent = copilotAgent.name;
+  const off = document.createElement('button');
+  off.type = 'button';
+  off.className = 'x';
+  off.title = 'Switch the agent off';
+  off.setAttribute('aria-label', `Switch off ${copilotAgent.name}`);
+  off.innerHTML = COPILOT_ICONS.cross;
+  off.addEventListener('click', () => { copilotAgent = null; copilotRenderAgent(); });
+  chip.appendChild(off);
+  host.appendChild(chip);
+}
+
+/// The user's flows as chips on the empty chat, so new ones are one click away.
+function copilotRenderIntroFlows() {
+  const intro = document.getElementById('copilot-intro');
+  if (!intro) return;
+  intro.querySelector('.copilot-intro-flows')?.remove();
+  if (!copilotFlows.length) return;
+  const box = document.createElement('div');
+  box.className = 'copilot-intro-flows';
+  const label = document.createElement('div');
+  label.className = 'copilot-intro-label';
+  label.textContent = 'Your prompts and agents';
+  box.appendChild(label);
+  for (const f of copilotFlows) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `copilot-flow-chip ${f.kind === 'agent' ? 'agent' : 'prompt'}`;
+    b.title = f.description || f.name;
+    b.innerHTML = copilotFlowIcon(f.kind);
+    const n = document.createElement('span');
+    n.textContent = f.name;
+    b.appendChild(n);
+    b.addEventListener('click', () => copilotUseFlow(f.id));
+    box.appendChild(b);
+  }
+  intro.appendChild(box);
+}
+
+// --- the manager ------------------------------------------------------------------
+
+let flowsSelected = null;   // id of the flow in the editor, '' for a new one, null for none
+let flowsDirty = false;
+
+async function showFlowsModal(selectId) {
+  if (!notebookRoot) { showToast('Open a notebook first.', 'error'); return; }
+  document.getElementById('flows-modal').classList.add('active');
+  await copilotLoadFlows();
+  flowsDirty = false;
+  const first = selectId && copilotFlows.find((f) => f.id === selectId) ? selectId : (copilotFlows[0]?.id ?? null);
+  flowsSelect(first, { force: true });
+}
+
+function hideFlowsModal() {
+  if (flowsDirty && !confirm('Discard your changes to this prompt or agent?')) return;
+  flowsDirty = false;
+  document.getElementById('flows-modal').classList.remove('active');
+}
+
+function flowsMarkDirty() { flowsDirty = true; }
+
+function flowsRenderList() {
+  const list = document.getElementById('flows-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const groups = [['Prompts', copilotFlows.filter((f) => f.kind !== 'agent')], ['Agents', copilotFlows.filter((f) => f.kind === 'agent')]];
+  for (const [label, flows] of groups) {
+    const h = document.createElement('div');
+    h.className = 'flows-group';
+    h.textContent = label;
+    list.appendChild(h);
+    if (!flows.length) {
+      const none = document.createElement('div');
+      none.className = 'flows-none';
+      none.textContent = label === 'Prompts' ? 'No prompts yet' : 'No agents yet';
+      list.appendChild(none);
+    }
+    for (const f of flows) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'flows-item' + (f.id === flowsSelected ? ' active' : '');
+      b.dataset.id = f.id;
+      b.innerHTML = copilotFlowIcon(f.kind);
+      const t = document.createElement('span');
+      t.className = 'flows-item-text';
+      const n = document.createElement('span');
+      n.className = 'flows-item-name';
+      n.textContent = f.name;
+      t.appendChild(n);
+      if (f.description) {
+        const d = document.createElement('span');
+        d.className = 'flows-item-desc';
+        d.textContent = f.description;
+        t.appendChild(d);
+      }
+      b.appendChild(t);
+      b.addEventListener('click', () => flowsSelect(f.id));
+      list.appendChild(b);
+    }
+  }
+  if (flowsSelected === '') {
+    const b = document.createElement('div');
+    b.className = 'flows-item active new';
+    b.textContent = 'New (unsaved)';
+    list.appendChild(b);
+  }
+}
+
+/// Show one flow in the editor; null shows the explanation (and examples button).
+function flowsSelect(id, { force = false, kind = 'prompt' } = {}) {
+  if (!force && flowsDirty && !confirm('Discard your changes to this prompt or agent?')) return false;
+  flowsDirty = false;
+  flowsSelected = id;
+  const flow = id ? copilotFlows.find((f) => f.id === id) : null;
+  const form = document.getElementById('flows-form');
+  const empty = document.getElementById('flows-empty');
+  const editing = id !== null;
+  form.hidden = !editing;
+  empty.hidden = editing;
+  document.getElementById('flows-add-examples').hidden = copilotFlows.length > 0;
+  document.getElementById('flows-save').hidden = !editing;
+  document.getElementById('flows-delete').hidden = !flow;
+  if (editing) {
+    const k = flow ? flow.kind : kind;
+    for (const r of document.querySelectorAll('input[name="flows-kind"]')) r.checked = r.value === k;
+    document.getElementById('flows-name').value = flow ? flow.name : '';
+    document.getElementById('flows-description').value = flow ? flow.description : '';
+    document.getElementById('flows-run').value = flow && flow.run === 'edit' ? 'edit' : 'now';
+    document.getElementById('flows-body').value = flow ? flow.body : '';
+    flowsKindChanged(false);
+  }
+  flowsRenderList();
+  return true;
+}
+
+function flowsNew(kind) {
+  if (flowsSelect('', { kind })) document.getElementById('flows-name').focus();
+}
+
+function flowsKind() {
+  return document.querySelector('input[name="flows-kind"]:checked')?.value === 'agent' ? 'agent' : 'prompt';
+}
+
+function flowsKindChanged(markDirty = true) {
+  const agent = flowsKind() === 'agent';
+  document.getElementById('flows-run-group').hidden = agent;
+  document.getElementById('flows-body-label').textContent = agent ? 'Instructions Copilot follows while the agent is on' : 'What to ask Copilot';
+  document.getElementById('flows-body').placeholder = agent
+    ? 'e.g. When I attach meeting overviews, create one note per meeting in the Meetings section…'
+    : 'e.g. Read {{note}} and add a TL;DR callout at the top. Change nothing else.';
+  document.getElementById('flows-name').placeholder = agent ? 'e.g. Meeting importer' : 'e.g. TL;DR at the top';
+  document.getElementById('flows-hint').innerHTML = agent
+    ? 'Switch the agent on from the bolt menu in the Copilot chat. It stays on for the conversation and its instructions go with every question; attach files as usual.'
+    : 'Placeholders are filled in when the prompt runs: <code>{{note}}</code> the open note\'s path, <code>{{title}}</code> its title, <code>{{section}}</code> its section, <code>{{date}}</code> today (YYYY-MM-DD) and <code>{{weekday}}</code>.';
+  if (markDirty) flowsMarkDirty();
+}
+
+async function flowsSave() {
+  const name = document.getElementById('flows-name').value.trim();
+  const body = document.getElementById('flows-body').value.trim();
+  if (!name) { showToast('Give it a name.', 'error'); document.getElementById('flows-name').focus(); return; }
+  if (!body) { showToast('Write the instructions first.', 'error'); document.getElementById('flows-body').focus(); return; }
+  try {
+    const saved = await window.api.saveFlow({
+      id: flowsSelected || null,
+      kind: flowsKind(),
+      name,
+      description: document.getElementById('flows-description').value.trim(),
+      run: document.getElementById('flows-run').value,
+      body,
+    });
+    flowsDirty = false;
+    await copilotLoadFlows();
+    flowsSelect(saved.id, { force: true });
+    showToast(`Saved “${saved.name}” — it's in the Copilot chat now.`);
+  } catch (err) {
+    showToast(`Could not save: ${err?.message || err}`, 'error');
+  }
+}
+
+async function flowsDelete() {
+  const flow = copilotFlows.find((f) => f.id === flowsSelected);
+  if (!flow) return;
+  if (!confirm(`Delete “${flow.name}”? Its file in .flows is removed.`)) return;
+  try {
+    await window.api.deleteFlow(flow.id);
+    flowsDirty = false;
+    await copilotLoadFlows();
+    flowsSelect(copilotFlows[0]?.id ?? null, { force: true });
+  } catch (err) {
+    showToast(`Could not delete: ${err?.message || err}`, 'error');
+  }
+}
+
+async function flowsAddExamples() {
+  try {
+    await window.api.addExampleFlows();
+    await copilotLoadFlows();
+    if (document.getElementById('flows-modal')?.classList.contains('active')) {
+      flowsSelect(copilotFlows[0]?.id ?? null, { force: true });
+    }
+    showToast('Added a TL;DR prompt and a meeting-importer agent.');
+  } catch (err) {
+    showToast(`Could not add the examples: ${err?.message || err}`, 'error');
+  }
 }
 
 if (window.api && window.api.onCopilotEvent) {

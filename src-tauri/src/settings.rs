@@ -102,6 +102,8 @@ pub struct AppSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_theme: Option<String>,
     pub theme: String,
+    /// The accent colour as `#rrggbb`, or empty for the theme's own accent.
+    pub accent_color: String,
     pub ignore_folders: Vec<String>,
     pub templates_folder: String,
     pub attachments_folder: String,
@@ -136,6 +138,7 @@ impl Default for AppSettings {
             default_mermaid_zoom: 100,
             preview_theme: None,
             theme: "system".into(),
+            accent_color: String::new(),
             ignore_folders: [
                 "_media",
                 "attachments",

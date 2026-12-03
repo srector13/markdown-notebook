@@ -12,6 +12,7 @@ mod copilot_files;
 mod commands;
 mod desktop;
 mod exports;
+mod flows;
 mod html_clean;
 mod mhtml;
 mod notebook;
@@ -119,6 +120,10 @@ fn main() {
             commands::copilot_usage,
             commands::copilot_pick_files,
             commands::copilot_attach_bytes,
+            commands::list_flows,
+            commands::save_flow,
+            commands::delete_flow,
+            commands::add_example_flows,
             // imports + exports
             commands::import_clipboard,
             commands::import_document,

@@ -106,6 +106,56 @@ conversation: how many questions you've asked and how full its working memory
 Your monthly premium-request allowance isn't available to other apps. GitHub
 shows it only on your account, and the usage panel links there.
 
+### Your own prompts and agents
+
+The bolt button in the text box (or typing `/` in an empty box) opens your
+own **prompts** and **agents**. Add and edit them under **Prompts and
+agents…** in that menu, in the Notebook menu, or in Settings › GitHub
+Copilot. A new one is in the chat the moment you save it.
+
+- A **prompt** is a request you make often, such as *"add a TL;DR to the top
+  of this note"*. Choosing it sends it straight away, or, if you set it to,
+  puts it in the box so you can change it first. Prompts can use
+  placeholders, filled in when they run:
+
+  | Placeholder | Becomes |
+  | --- | --- |
+  | `{{note}}` | the open note's path, e.g. `Meetings/2026-11-28 Claims sync.md` |
+  | `{{title}}` | the open note's title |
+  | `{{section}}` | the open note's section |
+  | `{{date}}` | today, as `YYYY-MM-DD` |
+  | `{{weekday}}` | today's weekday |
+
+  A prompt that uses `{{note}}` or `{{title}}` won't run without a note open,
+  and any unsaved edits to the open note are saved first so Copilot reads
+  what you see. When Copilot changes the open note, the new text appears in
+  it as long as you have no unsaved edits of your own.
+
+- An **agent** is a standing set of instructions, such as *"when I attach
+  meeting overviews, file each one as a note in Meetings"*. Switch one on and
+  it shows above the text box and goes with every question, attachments
+  included, until you switch it off with its × or start a new conversation.
+  Only one agent is on at a time.
+
+The manager can add two examples to start from: a **TL;DR at the top** prompt
+and a **Meeting importer** agent.
+
+Each prompt and agent is a Markdown file in the notebook's `.flows` folder,
+so it syncs and travels with the notebook like your templates do:
+
+```markdown
+---
+name: TL;DR at the top
+kind: prompt
+description: Summarise the open note in a callout at its top
+run: now
+---
+Read {{note}}. Add a TL;DR callout at the very top of its body …
+```
+
+Agents and prompts follow the same rules as anything you type: what Copilot
+may touch is still set by the rules below, whatever the instructions say.
+
 ## What it can and cannot touch
 
 Copilot works inside your notebook folder. Before each action it asks the

@@ -176,6 +176,27 @@ pub fn framing(root: &str) -> String {
     )
 }
 
+/// The content blocks for one ACP question, in the order the agent reads
+/// them: how the notebook works, then the active agent's standing
+/// instructions, then the attached files, then the question itself.
+pub fn prompt_blocks(
+    lead: &str,
+    agent: Option<&str>,
+    attachments: &[crate::copilot_files::Attachment],
+    caps: crate::copilot_files::PromptCaps,
+    question: &str,
+) -> Vec<serde_json::Value> {
+    let mut blocks = vec![serde_json::json!({ "type": "text", "text": lead })];
+    if let Some(a) = agent.filter(|a| !a.trim().is_empty()) {
+        blocks.push(serde_json::json!({ "type": "text", "text": a }));
+    }
+    for a in attachments {
+        blocks.extend(crate::copilot_files::to_blocks(a, caps));
+    }
+    blocks.push(serde_json::json!({ "type": "text", "text": question }));
+    blocks
+}
+
 /// A one-line reminder for later questions in an ACP session, which already
 /// has the full framing from its first question.
 pub const CITE_REMINDER: &str =
@@ -609,6 +630,23 @@ mod tests {
         for command in ["rm", "del", "Remove-Item", "git push"] {
             assert!(args.contains(&format!("--deny-tool=shell({command})")), "{command} in {args}");
         }
+    }
+
+    #[test]
+    fn a_question_is_framing_then_agent_then_files_then_the_question() {
+        let dir = std::env::temp_dir().join(format!("cp-blocks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let staged = crate::copilot_files::stage_bytes(&dir, "notes.txt", b"attached").unwrap();
+        let att = crate::copilot_files::describe(&staged, "notes.txt", |_, _| Err("n/a".into()));
+        let blocks = prompt_blocks("FRAMING", Some("AGENT"), &[att], Default::default(), "QUESTION");
+        let texts: Vec<String> = blocks.iter().map(|b| b["text"].as_str().unwrap_or("").to_string()).collect();
+        assert_eq!(texts[0], "FRAMING");
+        assert_eq!(texts[1], "AGENT");
+        assert!(texts[2].contains("attached"));
+        assert_eq!(texts.last().unwrap(), "QUESTION");
+        // No agent, no agent block.
+        assert_eq!(prompt_blocks("F", None, &[], Default::default(), "Q").len(), 2);
+        assert_eq!(prompt_blocks("F", Some("  "), &[], Default::default(), "Q").len(), 2);
     }
 
     #[test]

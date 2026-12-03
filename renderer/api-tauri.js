@@ -159,13 +159,18 @@
     copilotAsk: (question, history) => invoke('copilot_ask', { question, history }),
     copilotCheck: () => invoke('copilot_check'),
     copilotConnect: () => invoke('copilot_connect'),
-    copilotSend: (question, attachments, history) => invoke('copilot_send', { question, attachments, history }),
+    copilotSend: (question, attachments, history, agent) => invoke('copilot_send', { question, attachments, history, agent: agent || null }),
     copilotCancel: () => invoke('copilot_cancel'),
     copilotNewChat: () => invoke('copilot_new_chat'),
     copilotSetModel: (value) => invoke('copilot_set_model', { value }),
     copilotUsage: () => invoke('copilot_usage'),
     copilotPickFiles: () => invoke('copilot_pick_files'),
     copilotAttachBytes: async (name, arrayBuffer) => invoke('copilot_attach_bytes', { name, data: toBase64(arrayBuffer) }),
+    // Prompts and agents for the Copilot chat (.flows/ in the notebook).
+    listFlows: () => invoke('list_flows'),
+    saveFlow: (flow) => invoke('save_flow', { flow }),
+    deleteFlow: (id) => invoke('delete_flow', { id }),
+    addExampleFlows: () => invoke('add_example_flows'),
     // Live progress of a Copilot turn: reasoning, tool calls, the answer as
     // it is written, and the notebook's permission decisions.
     onCopilotEvent: (handler) => on('copilot-event', (e) => handler(e.payload)),

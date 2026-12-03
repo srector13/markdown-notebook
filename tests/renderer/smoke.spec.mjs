@@ -915,7 +915,7 @@ check('shortcut chips use platform modifier', await page.evaluate((isMac) => {
 await page.keyboard.press('Escape');
 check('Escape closes shortcuts modal', !(await page.evaluate(() => document.getElementById('shortcuts-modal').classList.contains('active'))));
 // Reachable from Settings
-await page.evaluate(() => window.showSettingsModal());
+await page.evaluate(() => window.showSettingsModal('capture'));
 await page.locator('#settings-modal button', { hasText: 'View All Keyboard Shortcuts' }).click();
 check('settings button opens shortcuts modal', await page.evaluate(() =>
   document.getElementById('shortcuts-modal').classList.contains('active') &&
@@ -966,9 +966,36 @@ check('the formatting row is five controls', await page.evaluate(() => {
   const group = document.getElementById('editor-format-tools');
   return group.querySelectorAll(':scope > .toolbar-btn, :scope > .editor-dropdown').length === 5;
 }));
-check('the formatting row lives under the tabs, not in the top bar', await page.evaluate(() =>
-  !!document.getElementById('editor-format-tools').closest('#format-bar') &&
+check('the formatting row is a floating pill over the note, not in the top bar', await page.evaluate(() =>
+  !!document.getElementById('editor-format-tools').closest('#content-canvas > #format-pill') &&
   !document.getElementById('editor-format-tools').closest('.toolbar')));
+{
+  const pill = await page.evaluate(async () => {
+    const before = viewMode;
+    const measure = () => {
+      const el = document.getElementById('format-pill');
+      const r = el.getBoundingClientRect();
+      const pane = document.getElementById('editor-pane').getBoundingClientRect();
+      const ta = document.getElementById('note-editor');
+      const firstLine = ta.getBoundingClientRect().top + parseFloat(getComputedStyle(ta).paddingTop);
+      return { shown: getComputedStyle(el).display !== 'none' && el.style.visibility !== 'hidden',
+        off: Math.abs((r.left + r.width / 2) - (pane.left + pane.width / 2)), clear: r.bottom <= firstLine + 1 };
+    };
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    setViewMode('edit'); await frame();
+    const edit = measure();
+    setViewMode('split'); await frame();
+    const split = measure();
+    setViewMode('preview'); await frame();
+    const preview = measure();
+    setViewMode(before); await frame();
+    return { edit, split, preview };
+  });
+  check('the pill shows in Edit, centred on the editor and clear of the first line',
+    pill.edit.shown && pill.edit.off <= 1 && pill.edit.clear, JSON.stringify(pill.edit));
+  check('the pill stays centred on the editor half in Split', pill.split.shown && pill.split.off <= 1, JSON.stringify(pill.split));
+  check('the pill is hidden in Preview', !pill.preview.shown);
+}
 check('Insert carries all three list kinds', await page.evaluate(() => {
   const calls = Array.from(document.querySelectorAll('#dropdown-insert .dropdown-item')).map(el => el.getAttribute('onclick')).join('|');
   return ['list-bullet', 'list-number', 'list-check'].every(k => calls.includes(k));
@@ -1546,7 +1573,7 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 
 // --- 35. Cycle 4: quick capture setting + failure toast ---
-await page.evaluate(() => window.showSettingsModal());
+await page.evaluate(() => window.showSettingsModal('capture'));
 await page.waitForTimeout(150);
 check('settings prefill capture shortcut', (await page.locator('#settings-capture-shortcut').inputValue()) === 'CommandOrControl+Shift+N');
 await page.locator('#settings-capture-shortcut').fill('Ctrl+Alt+Q');
@@ -2620,6 +2647,80 @@ await page.evaluate(async () => {
 await page.waitForTimeout(250);
 check('disabling spellcheck updates the editor', await page.evaluate(() =>
   document.getElementById('note-editor').spellcheck === false));
+
+// --- 64. Settings sections, OLED Dark and the accent colour ---
+await page.evaluate(() => window.showSettingsModal('general'));
+check('Settings opens on one section at a time', await page.evaluate(() =>
+  document.querySelectorAll('#settings-modal .settings-section:not([hidden])').length === 1 &&
+  !document.querySelector('#settings-modal .settings-section[data-section="general"]').hidden));
+check('Settings has a nav entry for every section', await page.evaluate(() =>
+  ['general', 'appearance', 'capture', 'files', 'ai', 'copilot', 'about'].every((n) =>
+    document.querySelector(`#settings-modal .settings-nav-item[data-section="${n}"]`) &&
+    document.querySelector(`#settings-modal .settings-section[data-section="${n}"]`))));
+await page.locator('#settings-modal .settings-nav-item[data-section="appearance"]').click();
+check('a nav click shows that section and marks it current', await page.evaluate(() =>
+  !document.querySelector('#settings-modal .settings-section[data-section="appearance"]').hidden &&
+  document.querySelector('#settings-modal .settings-section[data-section="general"]').hidden &&
+  document.querySelector('#settings-modal .settings-nav-item[data-section="appearance"]').getAttribute('aria-current') === 'page'));
+await page.evaluate(() => window.hideSettingsModal());
+await page.evaluate(() => window.showSettingsModal());
+check('Settings reopens on the last section', await page.evaluate(() =>
+  !document.querySelector('#settings-modal .settings-section[data-section="appearance"]').hidden));
+check('OLED Dark is a theme choice in Settings', await page.evaluate(() =>
+  !!document.querySelector('#settings-theme option[value="oled"]')));
+await page.evaluate(() => window.hideSettingsModal());
+await page.evaluate(() => document.getElementById('btn-notebook-menu').click());
+check('OLED Dark is in the Notebook menu', await page.evaluate(() =>
+  Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).some((d) => d.textContent.includes('OLED Dark'))));
+await page.evaluate(() => Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item'))
+  .find((d) => d.textContent.includes('OLED Dark')).click());
+await page.waitForTimeout(100);
+check('OLED Dark paints a true black canvas', await page.evaluate(() => {
+  const bg = parseColor(getComputedStyle(document.body).getPropertyValue('--bg-primary'));
+  return document.body.dataset.theme === 'oled' && !!bg && bg[0] === 0 && bg[1] === 0 && bg[2] === 0;
+}));
+
+// Accent: default is the theme's own, a choice overrides it, and an
+// unreadable choice is nudged until text in it passes 4.5:1.
+check('no accent override by default', await page.evaluate(() => !document.body.style.getPropertyValue('--accent-blue')));
+await page.evaluate(() => { window.showSettingsModal('appearance'); });
+await page.locator('#settings-modal .accent-swatch[data-accent="#14b8a6"]').click();
+check('picking a swatch previews it at once', await page.evaluate(() =>
+  document.body.style.getPropertyValue('--accent-blue').trim() !== '' &&
+  document.querySelector('#settings-modal .accent-swatch[data-accent="#14b8a6"]').getAttribute('aria-checked') === 'true'));
+await page.evaluate(() => window.hideSettingsModal());
+check('closing without saving puts the accent back', await page.evaluate(() =>
+  !document.body.style.getPropertyValue('--accent-blue')));
+await page.evaluate(async () => {
+  window.showSettingsModal('appearance');
+  previewAccent('#8b5cf6');
+  await window.saveSettingsForm();
+});
+await page.waitForTimeout(200);
+check('a saved accent is kept in settings and applied', await page.evaluate(() =>
+  appSettings.accentColor === '#8b5cf6' && !!document.body.style.getPropertyValue('--accent-blue')));
+check('the applied accent reads at 4.5:1 on the canvas and under button text', await page.evaluate(() => {
+  const cs = getComputedStyle(document.body);
+  const acc = parseColor(cs.getPropertyValue('--accent-blue'));
+  const bg = parseColor(cs.getPropertyValue('--bg-primary'));
+  const ink = parseColor(cs.getPropertyValue('--text-inverse'));
+  return contrastRatio(acc, bg) >= 4.5 && contrastRatio(acc, ink) >= 4.5;
+}));
+check('readableAccent leaves an already-readable colour alone', await page.evaluate(() =>
+  readableAccent('#ffffff', [[0, 0, 0]], true).adjusted === false));
+check('readableAccent brightens a dark colour on a dark theme', await page.evaluate(() => {
+  const r = readableAccent('#1d1d80', [[0, 0, 0], [22, 22, 21]], true);
+  return r.adjusted && contrastRatio(r.rgb, [0, 0, 0]) >= 4.5 && contrastRatio(r.rgb, [22, 22, 21]) >= 4.5;
+}));
+await page.evaluate(async () => {
+  window.showSettingsModal('appearance');
+  previewAccent('');
+  await window.saveSettingsForm();
+  applyTheme('dark');
+});
+await page.waitForTimeout(150);
+check('Theme default clears the override', await page.evaluate(() =>
+  appSettings.accentColor === '' && !document.body.style.getPropertyValue('--accent-blue')));
 
 } finally {
   if (browser) await browser.close();

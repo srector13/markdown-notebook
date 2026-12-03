@@ -3250,7 +3250,9 @@ body[data-theme="forest"] {
    lighter, and clay is the single accent. Scoped to data-theme="dark" rather
    than written into :root, because Midnight and Forest inherit from :root and
    must keep the look they have. */
-body[data-theme="dark"] {
+/* OLED shares every Dark value below and then goes darker, in its own block. */
+body[data-theme="dark"],
+body[data-theme="oled"] {
   --bg-primary: #262624;
   --bg-secondary: #1f1e1d;
   --bg-tertiary: rgba(20, 20, 19, 0.6);
@@ -3297,6 +3299,30 @@ body[data-theme="dark"] {
   --tint-rgb: 250, 249, 245;       /* selection reads as a grey lift */
   --loading-inner: rgba(38, 38, 36, 0.96);
   --loading-outer: rgba(20, 20, 19, 0.98);
+}
+
+/* OLED Dark — Dark taken to true black. The canvas is #000 so an OLED panel
+   switches those pixels off; panels and cards are near-black steps above it
+   so edges still read. Text, accent and every other Dark choice carry over;
+   on black they only gain contrast (worst probe 6.7:1). */
+body[data-theme="oled"] {
+  --bg-primary: #000000;
+  --bg-secondary: #0a0a0a;
+  --bg-tertiary: rgba(0, 0, 0, 0.6);
+  --border-color: rgba(222, 220, 209, 0.12);
+  --glass-bg: rgba(10, 10, 10, 0.94);
+  --editor-bg: #000000;
+  --code-bg: #0d0d0c;
+  --code-surface: #0a0a0a;
+  --menu-bg: #161615;
+  --tooltip-bg: #161615;
+  --surface-hover: rgba(250, 249, 245, 0.06);
+  --surface-active: rgba(250, 249, 245, 0.1);
+  --chip-bg: rgba(250, 249, 245, 0.07);
+  --inset-bg: rgba(250, 249, 245, 0.03);
+  --overlay-bg: rgba(0, 0, 0, 0.8);
+  --loading-inner: rgba(10, 10, 10, 0.97);
+  --loading-outer: rgba(0, 0, 0, 1);
 }
 
 body[data-theme="sepia"] {
@@ -3800,10 +3826,13 @@ body[data-theme="sepia"] {
   gap: 4px;
 }
 
-.copilot-attach { width: 28px; height: 28px; }
+.copilot-attach { width: 28px; height: 28px; flex-shrink: 0; }
 
 /* A native select, dressed as a quiet chip: accessible and keyboardable for free. */
 .copilot-model {
+  /* Shrinks first when the drawer is narrow, so the send button never leaves the box. */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 150px;
   height: 26px;
   padding: 0 6px;
@@ -4131,16 +4160,31 @@ body[data-theme="sepia"] {
 
 .rail-spacer { flex: 1; }
 
-/* Formatting row: only while editing, under the tabs. */
-#format-bar {
+/* Formatting: a pill floating over the editor, centred on it, only while
+   editing. positionFormatPill() sets its top and left. */
+#format-pill {
+  position: absolute;
+  z-index: 40;
+  transform: translateX(-50%);
   align-items: center;
-  min-height: 38px;
-  padding: 3px 16px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 3px 6px;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
 }
 
-#format-bar .toolbar-group { flex-wrap: nowrap; }
-#format-bar .toolbar-group::before { display: none !important; }
+#format-pill .toolbar-group { flex-wrap: nowrap; }
+#format-pill .toolbar-group::before { display: none !important; }
+
+/* The first lines start below the pill; text scrolls under it after that. */
+#editor-preview-container.edit-mode #note-editor,
+#editor-preview-container.split-mode #note-editor,
+#editor-preview-container.edit-mode .line-numbers,
+#editor-preview-container.split-mode .line-numbers {
+  padding-top: 30px;
+}
 
 .insert-toggle .insert-label { font-size: 12px; }
 
@@ -4301,3 +4345,319 @@ body[data-theme="sepia"] {
   color: var(--accent-blue);
   text-underline-offset: 2px;
 }
+
+/* ===========================================================================
+   Settings: a larger window with a section list
+   =========================================================================== */
+
+.settings-card {
+  width: min(900px, 94vw);
+  max-width: none;
+  height: min(680px, 88vh);
+  max-height: none;
+}
+
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.settings-nav {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--border-color);
+  overflow-y: auto;
+}
+
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-item svg { flex-shrink: 0; }
+.settings-nav-item:hover { background: var(--surface-hover); color: var(--text-primary); }
+.settings-nav-item.active { background: var(--surface-active); color: var(--text-heading); }
+.settings-nav-item:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+
+.settings-body {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 28px 28px;
+}
+
+.settings-section[hidden] { display: none; }
+.settings-section h4 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.settings-intro {
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.settings-section .form-group { max-width: 560px; }
+.settings-version { font-variant-numeric: tabular-nums; color: var(--text-primary); font-size: 13px; }
+
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-blue);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Narrow windows: the section list becomes a strip across the top. */
+@media (max-width: 720px) {
+  .settings-layout { flex-direction: column; }
+  .settings-nav { width: auto; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border-color); }
+  .settings-nav-item { width: auto; white-space: nowrap; }
+}
+
+/* Accent swatches. */
+.accent-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.accent-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--sw, var(--surface-active));
+  cursor: pointer;
+  padding: 0;
+}
+
+.accent-swatch:hover { transform: scale(1.06); }
+.accent-swatch:focus-visible { outline: 2px solid var(--text-heading); outline-offset: 2px; }
+
+/* The chosen one gets a ring in the text colour, so it reads on any swatch. */
+.accent-swatch.selected {
+  box-shadow: 0 0 0 2px var(--bg-primary), 0 0 0 4px var(--text-heading);
+}
+
+.accent-swatch.theme-default,
+.accent-swatch.accent-custom {
+  width: auto;
+  border-radius: 15px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.accent-swatch.theme-default { background: var(--surface-active); }
+
+.accent-swatch.accent-custom {
+  gap: 6px;
+  background: var(--surface-active);
+}
+
+.accent-custom input[type="color"] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.accent-custom input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.accent-custom input[type="color"]::-webkit-color-swatch { border: 1px solid var(--border-color); border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .accent-swatch:hover { transform: none; }
+}
+
+/* A hint that follows a checkbox stands between two settings: give it the
+   gap a setting would have, so it never runs into the next label. */
+.settings-section .form-hint { margin-bottom: 18px; }
+.settings-section .form-group > .form-hint { margin-bottom: 0; }
+
+/* ---------------------------------------------------------------------------
+   Copilot prompts and agents: the bolt menu, the agent chip, the manager.
+   --------------------------------------------------------------------------- */
+.copilot-flows-btn { width: 28px; height: 28px; flex-shrink: 0; }
+
+.copilot-agent { display: flex; padding: 2px 2px 6px; }
+.copilot-agent[hidden] { display: none; }
+.copilot-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(var(--tint-rgb), 0.45);
+  background: rgba(var(--tint-rgb), 0.12);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+.copilot-agent-chip svg { flex-shrink: 0; color: var(--accent-blue); }
+.copilot-agent-chip .k { color: var(--text-secondary); }
+.copilot-agent-chip .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-agent-chip .x {
+  display: flex;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.copilot-agent-chip .x:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+.copilot-intro-flows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+  text-align: left;
+}
+.copilot-intro-label {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.copilot-flow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 5px 11px 5px 9px;
+  cursor: pointer;
+}
+.copilot-flow-chip svg { color: var(--accent-blue); flex-shrink: 0; }
+.copilot-flow-chip:hover { background: var(--surface-hover); border-color: var(--accent-blue); }
+
+.copilot-turn-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
+.copilot-flow-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.copilot-flow-tag svg { color: var(--accent-blue); }
+.copilot-flow-text summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  list-style: none;
+}
+.copilot-flow-text summary::-webkit-details-marker { display: none; }
+.copilot-flow-text summary:hover { color: var(--text-primary); }
+.copilot-flow-text[open] summary { margin-bottom: 4px; }
+.copilot-flow-text > div { white-space: pre-wrap; }
+
+/* The manager: a list on the left, the editor on the right, like Settings. */
+.flows-card {
+  width: min(860px, 94vw);
+  max-width: none;
+  height: min(620px, 88vh);
+  max-height: none;
+}
+.flows-layout { flex: 1; min-height: 0; display: flex; }
+.flows-nav {
+  width: 240px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-color);
+  min-height: 0;
+}
+.flows-new { display: flex; gap: 6px; padding: 12px 10px 6px; }
+.flows-new .btn { flex: 1; justify-content: center; }
+.flows-list { flex: 1; overflow-y: auto; padding: 4px 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.flows-group {
+  margin: 10px 4px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.flows-none { padding: 4px 10px; font-size: 12px; color: var(--text-secondary); }
+.flows-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.flows-item svg { flex-shrink: 0; margin-top: 3px; color: var(--accent-blue); }
+.flows-item:hover { background: var(--surface-hover); }
+.flows-item.active { background: var(--surface-active); color: var(--text-heading); }
+.flows-item.new { font-style: italic; color: var(--text-secondary); cursor: default; }
+.flows-item:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.flows-item-text { display: flex; flex-direction: column; min-width: 0; }
+.flows-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flows-item-desc { font-size: 11.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.flows-editor { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 26px 22px; }
+.flows-empty { max-width: 520px; font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+.flows-empty p { margin: 0 0 12px; }
+.flows-empty[hidden], .flows-form[hidden], #flows-run-group[hidden] { display: none; }
+.flows-form .form-group { max-width: 600px; }
+.flows-kind { display: flex; gap: 18px; margin-bottom: 14px; font-size: 13px; }
+.flows-kind label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+#flows-body {
+  width: 100%;
+  min-height: 190px;
+  resize: vertical;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.flows-footer { display: flex; align-items: center; gap: 8px; }
+.flows-footer-spacer { flex: 1; }
+.btn.danger-outline { color: var(--accent-red); border-color: rgba(239, 68, 68, 0.45); }
+.btn.danger-outline:hover { background: rgba(239, 68, 68, 0.1); }
+.btn[hidden] { display: none; }

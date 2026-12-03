@@ -61,6 +61,10 @@ await page.addInitScript(() => {
     sources: [{ path: 'Meetings/standup.md', line: 12, fsPath: '/nb/Meetings/standup.md' }],
     usage: { questions: 1, used: 36000, size: 200000 },
   };
+  window.__noteText = '# Standup\n\nline two\n';
+  // Prompts and agents, as the backend would keep them in .flows/.
+  window.__flows = [];
+  window.__calls.saveFlow = [];
   window.__copilotSettings = { enabled: true, binaryPath: '', model: '', allowWrites: true };
 
   window.api = {
@@ -77,7 +81,7 @@ await page.addInitScript(() => {
     }),
     saveSettings: async (s) => s,
     getNotebookTree: async () => { window.__treeReloads++; return tree; },
-    readNote: async () => '# Standup\n\nline two\n',
+    readNote: async () => window.__noteText,
     writeNote: async () => true,
     searchNotes: async () => [], getBacklinks: async () => [], listTemplates: async () => [],
     listTrash: async () => [], listNoteHistory: async () => [],
@@ -95,11 +99,27 @@ await page.addInitScript(() => {
         { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }, { value: 'gpt-5.4', name: 'GPT-5.4' }],
         currentModel: 'claude-sonnet-5.5', modelsFromCli: true, caps: { image: true, embeddedContext: true } };
     },
-    copilotSend: async (question, attachments, history) => {
-      window.__calls.send.push({ question, attachments, history });
+    copilotSend: async (question, attachments, history, agent) => {
+      window.__calls.send.push({ question, attachments, history, agent: agent || null });
       for (const e of window.__script) { window.__emit(e); await new Promise(r => setTimeout(r, 5)); }
       if (window.__hold) await window.__hold;
       return window.__replies.length ? window.__replies.shift() : window.__defaultReply;
+    },
+    listFlows: async () => JSON.parse(JSON.stringify(window.__flows)),
+    saveFlow: async (flow) => {
+      window.__calls.saveFlow.push(flow);
+      const id = flow.id || flow.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const saved = { id, kind: flow.kind, name: flow.name, description: flow.description || '', run: flow.kind === 'agent' ? 'now' : (flow.run || 'now'), body: flow.body };
+      window.__flows = window.__flows.filter((f) => f.id !== id).concat([saved]);
+      return saved;
+    },
+    deleteFlow: async (id) => { window.__flows = window.__flows.filter((f) => f.id !== id); return true; },
+    addExampleFlows: async () => {
+      window.__flows = [
+        { id: 'tl-dr-at-the-top', kind: 'prompt', name: 'TL;DR at the top', description: 'Summarise the open note', run: 'now', body: 'Read {{note}}. Add a TL;DR at the top.' },
+        { id: 'meeting-importer', kind: 'agent', name: 'Meeting importer', description: 'Files meeting overviews', run: 'now', body: 'File the meeting overviews I attach into Meetings.' },
+      ];
+      return window.__flows;
     },
     copilotCancel: async () => { window.__calls.cancel++; window.__release?.(); return true; },
     copilotNewChat: async () => { window.__calls.newChat++; return true; },
@@ -346,6 +366,173 @@ await page.fill('#copilot-input', '   ');
 await page.press('#copilot-input', 'Enter');
 check('an empty question is not sent', await page.evaluate((n) => window.__calls.send.length === n, before));
 
+// --- prompts and agents ------------------------------------------------------
+
+const menuItems = () => page.evaluate(() =>
+  Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item')).map((d) => d.textContent.trim()));
+const idle = () => page.waitForFunction(() => !copilotBusy);
+await page.evaluate(() => hideTabContextMenu());
+
+await page.click('#copilot-flows-btn');
+check('with no flows, the bolt menu offers the examples and the manager', await menuItems().then((items) =>
+  items.includes('Add the two examples') && items.includes('Manage prompts and agents…')), JSON.stringify(await menuItems()));
+await page.evaluate(() => hideTabContextMenu());
+
+await page.evaluate(() => { const i = document.getElementById('copilot-input'); i.value = ''; i.focus(); });
+await page.keyboard.press('/');
+check('"/" in an empty box opens the flows menu instead of typing', await page.evaluate(() =>
+  !!document.getElementById('tab-context-menu') && document.getElementById('copilot-input').value === ''));
+await page.evaluate(() => hideTabContextMenu());
+await page.evaluate(() => { const i = document.getElementById('copilot-input'); i.value = 'a'; i.focus(); i.setSelectionRange(1, 1); });
+await page.keyboard.press('/');
+check('"/" after text is just a slash', await page.evaluate(() =>
+  document.getElementById('copilot-input').value === 'a/' && !document.getElementById('tab-context-menu')));
+await page.evaluate(() => { document.getElementById('copilot-input').value = ''; });
+
+// The manager
+await page.evaluate(() => showFlowsModal());
+await page.waitForTimeout(100);
+check('the manager opens on its explanation when there are no flows', await page.evaluate(() =>
+  document.getElementById('flows-modal').classList.contains('active') &&
+  !document.getElementById('flows-empty').hidden && document.getElementById('flows-form').hidden &&
+  !document.getElementById('flows-add-examples').hidden));
+await page.click('#flows-add-examples');
+await page.waitForTimeout(150);
+check('adding the examples lists one prompt and one agent', await page.evaluate(() =>
+  document.querySelectorAll('#flows-list .flows-item').length === 2 &&
+  Array.from(document.querySelectorAll('#flows-list .flows-group')).map((g) => g.textContent).join() === 'Prompts,Agents'));
+check('and they are in the chat straight away', await page.evaluate(() =>
+  copilotFlows.map((f) => f.id).join() === 'tl-dr-at-the-top,meeting-importer'));
+
+await page.click('#flows-new-prompt');
+check('+ Prompt opens an empty prompt form with the placeholder help', await page.evaluate(() =>
+  !document.getElementById('flows-form').hidden && document.getElementById('flows-name').value === '' &&
+  document.querySelector('input[name="flows-kind"][value="prompt"]').checked &&
+  !document.getElementById('flows-run-group').hidden &&
+  document.getElementById('flows-hint').textContent.includes('{{note}}')));
+await page.click('#flows-save');
+check('saving without a name is refused', await page.evaluate(() => window.__calls.saveFlow.length === 0));
+await page.fill('#flows-name', 'Action items');
+await page.fill('#flows-description', 'Pull the action items out');
+await page.selectOption('#flows-run', 'edit');
+await page.fill('#flows-body', 'List the action items in {{title}} ({{note}}) as of {{date}}.');
+await page.click('#flows-save');
+await page.waitForTimeout(150);
+check('saving sends the form to the backend', await page.evaluate(() => {
+  const f = window.__calls.saveFlow.at(-1);
+  return f && f.id === null && f.kind === 'prompt' && f.name === 'Action items' && f.run === 'edit' && f.body.includes('{{title}}');
+}));
+check('the saved prompt is selected in the list', await page.evaluate(() =>
+  document.querySelector('#flows-list .flows-item.active')?.dataset.id === 'action-items' &&
+  !document.getElementById('flows-delete').hidden));
+await page.click('.flows-item[data-id="meeting-importer"]');
+check('an agent hides "When chosen" and explains how it runs', await page.evaluate(() =>
+  document.getElementById('flows-run-group').hidden &&
+  document.getElementById('flows-hint').textContent.includes('every question')));
+await page.evaluate(() => hideFlowsModal());
+await page.click('#copilot-flows-btn');
+check('the bolt menu lists prompts, then agents, then the manager', await menuItems().then((items) =>
+  JSON.stringify(items.slice(0, 3)) === JSON.stringify(['Action items', 'TL;DR at the top', 'Meeting importer']) &&
+  items.at(-1) === 'Manage prompts and agents…'), JSON.stringify(await menuItems()));
+await page.evaluate(() => hideTabContextMenu());
+
+// A prompt that needs the open note refuses to run without one.
+await page.evaluate(() => closeNoteCanvas());
+const sentBefore = await page.evaluate(() => window.__calls.send.length);
+await page.evaluate(() => copilotUseFlow('tl-dr-at-the-top'));
+await page.waitForTimeout(100);
+check('a {{note}} prompt with no note open is refused, not sent', await page.evaluate((n) =>
+  window.__calls.send.length === n && /Open a note first/.test(document.getElementById('app-toast')?.textContent || ''), sentBefore));
+
+await page.evaluate(() => openNote('/nb/Meetings/standup.md'));
+await page.waitForTimeout(150);
+await page.evaluate(() => copilotUseFlow('tl-dr-at-the-top'));
+await idle();
+check('a "run now" prompt is sent with the open note filled in', await page.evaluate(() =>
+  window.__calls.send.at(-1).question === 'Read Meetings/standup.md. Add a TL;DR at the top.'));
+check('the question bubble names the prompt and folds its text away', await page.evaluate(() => {
+  const b = Array.from(document.querySelectorAll('.copilot-user')).at(-1);
+  return b.querySelector('.copilot-flow-tag.prompt')?.textContent.includes('TL;DR at the top') &&
+    !!b.querySelector('details.copilot-flow-text');
+}));
+
+await page.evaluate(() => copilotUseFlow('action-items'));
+check('an "edit first" prompt fills the box with every placeholder filled', await page.evaluate(() => {
+  const v = document.getElementById('copilot-input').value;
+  return /^List the action items in Standup \(Meetings\/standup\.md\) as of \d{4}-\d{2}-\d{2}\.$/.test(v);
+}), await page.evaluate(() => document.getElementById('copilot-input').value));
+const sentCount = await page.evaluate(() => window.__calls.send.length);
+check('and does not send it', await page.evaluate((n) => window.__calls.send.length === n, sentCount));
+await page.evaluate(() => { document.getElementById('copilot-input').value = ''; });
+
+// Agents stay on.
+await page.evaluate(() => copilotUseFlow('meeting-importer'));
+check('switching an agent on shows it in the composer', await page.evaluate(() =>
+  !document.getElementById('copilot-agent').hidden &&
+  document.querySelector('#copilot-agent .copilot-agent-chip .n').textContent === 'Meeting importer'));
+await page.fill('#copilot-input', 'Here are the overviews');
+await page.click('#copilot-send');
+await idle();
+check('the agent goes with the question', await page.evaluate(() => {
+  const a = window.__calls.send.at(-1).agent;
+  return a && a.name === 'Meeting importer' && a.body.includes('meeting overviews');
+}));
+await page.fill('#copilot-input', 'And another');
+await page.click('#copilot-send');
+await idle();
+check('and with the next one too', await page.evaluate(() => window.__calls.send.at(-1).agent?.name === 'Meeting importer'));
+await page.click('#copilot-flows-btn');
+check('the menu ticks the agent that is on', await page.evaluate(() =>
+  Array.from(document.querySelectorAll('#tab-context-menu .dropdown-item.checked')).map((d) => d.textContent).join().includes('Meeting importer')));
+await page.evaluate(() => hideTabContextMenu());
+await page.click('#copilot-agent .x');
+await page.fill('#copilot-input', 'Plain question');
+await page.click('#copilot-send');
+await idle();
+check('× switches the agent off', await page.evaluate(() =>
+  document.getElementById('copilot-agent').hidden && window.__calls.send.at(-1).agent === null));
+
+// Editing an agent that is on updates what it sends.
+await page.evaluate(() => copilotUseFlow('meeting-importer'));
+await page.evaluate(() => showFlowsModal('meeting-importer'));
+await page.fill('#flows-body', 'New instructions.');
+await page.click('#flows-save');
+await page.waitForTimeout(150);
+await page.evaluate(() => hideFlowsModal());
+check('an edited agent that is on sends its new instructions', await page.evaluate(() => copilotAgent?.body === 'New instructions.'));
+
+// Deleting needs a yes.
+await page.evaluate(() => showFlowsModal('action-items'));
+await page.click('#flows-delete');  // the page's dialog handler says no
+await page.waitForTimeout(100);
+check('deleting asks first', await page.evaluate(() => window.__flows.some((f) => f.id === 'action-items')));
+await page.evaluate(() => { window.__realConfirm = window.confirm; window.confirm = () => true; });
+await page.click('#flows-delete');
+await page.waitForTimeout(150);
+await page.evaluate(() => { window.confirm = window.__realConfirm; });
+check('and then removes it from the manager and the chat', await page.evaluate(() =>
+  !window.__flows.some((f) => f.id === 'action-items') &&
+  !document.querySelector('.flows-item[data-id="action-items"]') &&
+  !copilotFlows.some((f) => f.id === 'action-items')));
+await page.evaluate(() => hideFlowsModal());
+
+// --- the open note follows Copilot's edits ---------------------------------------
+
+await page.evaluate(async () => { await openNote('/nb/Meetings/standup.md'); setViewMode('edit'); });
+await page.evaluate(async () => { window.__noteText = '> **TL;DR:** short.\n\n# Standup\n\nline two\n'; await refreshNotebook(false); });
+check('a change on disk shows in the editor when nothing is unsaved', await page.evaluate(() =>
+  document.getElementById('note-editor').value.startsWith('> **TL;DR:**') && noteContent === noteOriginalContent));
+await page.evaluate(async () => {
+  const ed = document.getElementById('note-editor');
+  ed.value += 'typed here\n';
+  ed.dispatchEvent(new Event('input'));
+  window.__noteText = 'someone else\n';
+  await refreshNotebook(false);
+});
+check('but never overwrites unsaved typing', await page.evaluate(() =>
+  document.getElementById('note-editor').value.includes('typed here')));
+await page.evaluate(() => { noteContent = noteOriginalContent; setViewMode('preview'); });
+
 // --- a new conversation -------------------------------------------------------
 
 await page.click('#copilot-new-btn');
@@ -353,6 +540,10 @@ await page.waitForTimeout(150);
 check('New conversation tells the backend', await page.evaluate(() => window.__calls.newChat === 1));
 check('and empties the transcript', await page.evaluate(() =>
   document.querySelectorAll('.copilot-turn, .copilot-turnbox').length === 0 && !!document.getElementById('copilot-intro')));
+check('and switches the agent off', await page.evaluate(() =>
+  copilotAgent === null && document.getElementById('copilot-agent').hidden));
+check('and the empty chat offers the user\'s flows again', await page.evaluate(() =>
+  document.querySelectorAll('#copilot-intro .copilot-flow-chip').length === 2));
 
 // --- the connection check ------------------------------------------------------
 

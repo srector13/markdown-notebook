@@ -2315,9 +2315,15 @@ pub async fn copilot_send(
     question: String,
     attachments: Vec<crate::copilot_files::Attachment>,
     history: Vec<crate::copilot::Turn>,
+    agent: Option<AgentSpec>,
 ) -> Res<serde_json::Value> {
     use std::sync::atomic::Ordering;
     let settings = state.settings();
+    // An agent's standing instructions go with every question while it is on.
+    let agent_text = agent.as_ref().filter(|a| !a.body.trim().is_empty()).map(|a| format!(
+        "The user has switched on their \"{}\" agent for this conversation. Follow these instructions:\n\n{}",
+        a.name.trim(), a.body.trim()
+    ));
     if !settings.copilot.enabled {
         return Ok(serde_json::json!({ "ok": false, "error": "Turn on Copilot in Settings first." }));
     }
@@ -2327,6 +2333,10 @@ pub async fn copilot_send(
         let files: Vec<String> = attachments.iter().map(|a| a.converted.clone().unwrap_or_else(|| a.path.clone())).collect();
         let inbox = copilot_inbox();
         let questions = history.iter().filter(|t| t.role == "user").count() + 1;
+        let question = match &agent_text {
+            Some(a) => format!("{a}\n\n{question}"),
+            None => question,
+        };
         let reply = tauri::async_runtime::spawn_blocking(move || {
             crate::copilot::ask_with(&settings, &history, &question, &files, Some(&inbox))
         })
@@ -2346,16 +2356,10 @@ pub async fn copilot_send(
         let state = app2.state::<AppState>();
         let client = copilot_client(&app2, &state)?;
         let caps = client.caps();
-        let mut blocks = Vec::new();
         // The full framing once per session; a short reminder after that.
         let framed = state.copilot_framed.swap(true, Ordering::SeqCst);
         let lead = if framed { crate::copilot::CITE_REMINDER.to_string() } else { crate::copilot::framing(&settings.notebook_root) };
-        blocks.push(serde_json::json!({ "type": "text", "text": lead }));
-        for a in &attachments {
-            blocks.extend(crate::copilot_files::to_blocks(a, caps));
-        }
-        blocks.push(serde_json::json!({ "type": "text", "text": question }));
-        client.prompt(blocks)
+        client.prompt(crate::copilot::prompt_blocks(&lead, agent_text.as_deref(), &attachments, caps, &question))
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -2460,4 +2464,49 @@ pub async fn copilot_attach_bytes(
         .map_err(|e| format!("Could not read {name}: {e}"))?;
     let staged = crate::copilot_files::stage_bytes(&copilot_inbox(), &name, &bytes)?;
     Ok(describe_attachment(&state.settings(), &staged, &crate::copilot_files::safe_name(&name)))
+}
+
+
+// ---------------------------------------------------------------------------
+// Prompts and agents for the Copilot chat
+// ---------------------------------------------------------------------------
+
+/// The agent switched on in the chat, sent with each question.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AgentSpec {
+    pub name: String,
+    pub body: String,
+}
+
+fn flows_root(state: &AppState) -> Result<std::path::PathBuf, String> {
+    let settings = state.settings();
+    if settings.notebook_root.trim().is_empty() {
+        return Err("Open a notebook first.".into());
+    }
+    Ok(settings.root())
+}
+
+#[tauri::command]
+pub async fn list_flows(state: State<'_, AppState>) -> Res<Vec<crate::flows::Flow>> {
+    Ok(flows_root(&state).map(|r| crate::flows::list(&r)).unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn save_flow(state: State<'_, AppState>, flow: crate::flows::FlowInput) -> Res<crate::flows::Flow> {
+    crate::flows::save(&flows_root(&state)?, flow)
+}
+
+#[tauri::command]
+pub async fn delete_flow(state: State<'_, AppState>, id: String) -> Res<bool> {
+    crate::flows::delete(&flows_root(&state)?, &id)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn add_example_flows(state: State<'_, AppState>) -> Res<Vec<crate::flows::Flow>> {
+    let root = flows_root(&state)?;
+    for example in crate::flows::examples() {
+        crate::flows::save(&root, example)?;
+    }
+    Ok(crate::flows::list(&root))
 }

@@ -185,177 +185,6 @@
       <div id="tab-strip" style="display: none;">
         <!-- Tabs injected by renderTabStrip() -->
       </div>
-      <!-- Formatting: its own row, present only while editing (A). -->
-      <div id="format-bar" style="display: none;">
-        <div class="toolbar-group format-buttons" id="editor-format-tools" style="display: none;">
-          <!-- 1. Heading Dropdown (First) -->
-          <div class="editor-dropdown">
-            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-heading', event)" title="Insert Heading Level (H1-H4)">
-              <span style="font-weight: 700; font-size: 13px; font-family: var(--font-display); line-height: 1; padding: 0 2px;">H</span>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-heading" class="dropdown-menu glass-card">
-              <div class="dropdown-item" onclick="insertHeading(1)" title="Heading H1 (Title / Main Header)">H1 &nbsp;<span class="item-desc">Title</span></div>
-              <div class="dropdown-item" onclick="insertHeading(2)" title="Heading H2 (Major Section Header)">H2 &nbsp;<span class="item-desc">Major Section</span></div>
-              <div class="dropdown-item" onclick="insertHeading(3)" title="Heading H3 (Subsection Header)">H3 &nbsp;<span class="item-desc">Subsection</span></div>
-              <div class="dropdown-item" onclick="insertHeading(4)" title="Heading H4 (Sub-subsection Header)">H4 &nbsp;<span class="item-desc">Sub-subsection</span></div>
-            </div>
-          </div>
-
-          <!-- 2. Basic Text Formatting Buttons -->
-          <button class="toolbar-btn" onclick="insertFormatting('bold')" title="Bold text formatting (Cmd+B / Ctrl+B)"><strong>B</strong></button>
-          <button class="toolbar-btn" onclick="insertFormatting('italic')" title="Italic text formatting (Cmd+I / Ctrl+I)"><em>I</em></button>
-          <div class="editor-dropdown insert-dropdown">
-            <button class="toolbar-btn dropdown-toggle insert-toggle" onclick="toggleEditorDropdown('dropdown-insert', event)" title="Insert — lists, blocks, link, code, date, table or diagram">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span class="insert-label">Insert</span>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-insert" class="dropdown-menu glass-card">
-              <div class="dropdown-header">Lists</div>
-              <div class="dropdown-item" onclick="insertFormatting('list-bullet')">Bullet list <span class="item-desc shortcut-hint">Cmd+Alt+L</span></div>
-              <div class="dropdown-item" onclick="insertFormatting('list-number')">Numbered list</div>
-              <div class="dropdown-item" onclick="insertFormatting('list-check')">Task checklist <span class="item-desc shortcut-hint">Cmd+Alt+C</span></div>
-              <div class="dropdown-divider"></div>
-              <div class="dropdown-header">Blocks</div>
-              <div class="dropdown-item" onclick="insertFormatting('blockquote')">Quote</div>
-              <div class="dropdown-item" onclick="insertFormatting('tldr')">TL;DR callout <span class="item-desc">Summary at the top</span></div>
-              <div class="dropdown-item" onclick="insertFormatting('separator')">Divider <span class="item-desc shortcut-hint">Cmd+Alt+-</span></div>
-              <div class="dropdown-divider"></div>
-              <div class="dropdown-item" onclick="openLinkModal()">Link…</div>
-              <div class="dropdown-item" onclick="openInsertPicker('dropdown-code', event)">Code block <span class="item-desc">Pick a language ›</span></div>
-              <div class="dropdown-item" onclick="openInsertPicker('dropdown-date', event)">Date &amp; time <span class="item-desc">Pick a format ›</span></div>
-              <div class="dropdown-item" onclick="openInsertPicker('dropdown-table', event)">Table <span class="item-desc">Pick a size ›</span></div>
-              <div class="dropdown-item" onclick="openInsertPicker('dropdown-mermaid', event)">Diagram <span class="item-desc">Mermaid ›</span></div>
-            </div>
-            <div class="insert-subs">
-<div class="editor-dropdown insert-sub">
-            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-code', event)" title="Insert syntax-highlighted code block">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-code" class="dropdown-menu glass-card">
-              <div class="dropdown-item" onclick="insertCodeBlock('bash')" title="Bash/Shell Command Script">Bash / Shell</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('csharp')" title="C# Code Block">C#</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('cpp')" title="C++ Source File Block">C++</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('css')" title="CSS Stylesheet Block">CSS</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('dart')" title="Dart App Code Block">Dart</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('go')" title="Go Programming Block">Go</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('html')" title="HTML Markup Block">HTML</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('java')" title="Java Class Code Block">Java</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('javascript')" title="JavaScript Code Block">JavaScript</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('json')" title="JSON Data Format Block">JSON</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('kotlin')" title="Kotlin Code Block">Kotlin</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('lua')" title="Lua Script Block">Lua</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('markdown')" title="Markdown Text Block">Markdown</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('perl')" title="Perl Script Block">Perl</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('php')" title="PHP Server Script Block">PHP</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('python')" title="Python Code Block">Python</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('r')" title="R Statistics Block">R</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('ruby')" title="Ruby Script Block">Ruby</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('rust')" title="Rust Safety Code Block">Rust</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('scala')" title="Scala Code Block">Scala</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('sql')" title="SQL Query Block">SQL</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('swift')" title="Swift iOS App Code Block">Swift</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('typescript')" title="TypeScript Code Block">TypeScript</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('xml')" title="XML Format Block">XML</div>
-              <div class="dropdown-item" onclick="insertCodeBlock('yaml')" title="YAML Config Format Block">YAML</div>
-            </div>
-          </div>
-<div class="editor-dropdown insert-sub">
-            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-date', event)" title="Insert current date & time timestamp">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-date" class="dropdown-menu glass-card">
-              <div class="dropdown-item" onclick="insertTimestamp('locale')">Loading...</div>
-              <div class="dropdown-item" onclick="insertTimestamp('iso')">Loading...</div>
-              <div class="dropdown-item" onclick="insertTimestamp('short')">Loading...</div>
-              <div class="dropdown-item" onclick="insertTimestamp('long')">Loading...</div>
-              <div class="dropdown-item" onclick="insertTimestamp('time')">Loading...</div>
-            </div>
-          </div>
-<div class="editor-dropdown insert-sub">
-            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-table', event); event.stopPropagation();" title="Insert table using dimensions grid selector">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-table" class="dropdown-menu table-grid-menu glass-card" onclick="event.stopPropagation()">
-              <div class="table-grid-title" id="table-grid-label">Select Grid (1x1)</div>
-              <div class="table-grid" id="table-selection-grid">
-                <!-- Dynamically populated 8x8 grid cells -->
-              </div>
-              <div class="dropdown-item" onclick="openTableEditor('insert')" title="Build a table visually with a grid editor">Open Table Editor…</div>
-              <div class="dropdown-item" onclick="openTableEditor('edit')" title="Edit the markdown table under the text cursor">Edit Table at Cursor</div>
-            </div>
-          </div>
-<div class="editor-dropdown insert-sub">
-            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-mermaid', event)" title="Insert Mermaid Diagram Visual block">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-mermaid" class="dropdown-menu glass-card">
-              <div class="dropdown-item dropdown-item-featured" onclick="showMermaidBuilder()" title="Build a diagram with a guided form — no Mermaid syntax needed.">
-                Diagram Builder... &nbsp;<span class="item-desc">Guided, no syntax needed</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('flowchart')" title="Use for: Representing processes, loops, decisions, workflows, and logical flow directions.">
-                Flowchart &nbsp;<span class="item-desc">Process & workflow charts</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('sequence')" title="Use for: Illustrating system actor interactions, timing sequences, and timeline message routes.">
-                Sequence &nbsp;<span class="item-desc">Timeline actor messaging</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('gantt')" title="Use for: Project schedules, gantt trackers, activity planning, and milestone indicators.">
-                Gantt Chart &nbsp;<span class="item-desc">Project timeline schedules</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('class')" title="Use for: Mapping classes, member fields, method signatures, and class relationship links.">
-                Class &nbsp;<span class="item-desc">Software structure diagram</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('state')" title="Use for: Illustrating transition loops, lifecycle states, triggers, and state machine paths.">
-                State &nbsp;<span class="item-desc">State machine lifecycle logic</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('pie')" title="Use for: Showing percentage segment parts, slice segment values, and dataset ratios.">
-                Pie Chart &nbsp;<span class="item-desc">Percentage segment data</span>
-              </div>
-              <div class="dropdown-item" onclick="insertMermaidChart('journey')" title="Use for: Logging user task grades, user journey stages, and custom sentiment scores.">
-                User Journey &nbsp;<span class="item-desc">UX steps & sentiment metrics</span>
-              </div>
-            </div>
-          </div>
-            </div>
-          </div>
-          <!-- Lists and block inserts are each one control with a menu, the same
-               shape as the heading picker. Eight separate buttons made the row
-               read as noise; the keyboard shortcuts are unchanged. -->
-          
-          
-          
-          <div class="editor-dropdown">
-            <button class="toolbar-btn dropdown-toggle" id="btn-ai-polish" onclick="toggleEditorDropdown('dropdown-ai', event)" title="AI actions using your local model (Ollama / LM Studio)">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/><path d="M5 2l.7 1.6L7.3 4.3 5.7 5 5 6.6 4.3 5 2.7 4.3 4.3 3.6z"/></svg>
-              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div id="dropdown-ai" class="dropdown-menu glass-card">
-              <div class="dropdown-item" onclick="openAiPolishModal('polish')" title="Clean up formatting: headings, lists, spacing, tables, code fences">Polish Formatting</div>
-              <div class="dropdown-item" onclick="openAiPolishModal('summarize')" title="Write a short TL;DR callout at the top of the note">Summarize into TL;DR</div>
-              <div class="dropdown-item" onclick="openAiPolishModal('tasks')" title="Find action items in the note and add them as a task checklist">Extract Action Items</div>
-              <div class="dropdown-item" onclick="openAiPolishModal('tags')" title="Suggest topic tags based on the note's content">Suggest Tags</div>
-            </div>
-          </div>
-
-          <!-- 3. Code Block Dropdown -->
-          
- 
-          <!-- 4. Date/Time Dropdown -->
-          
- 
-          <!-- 5. Interactive Table Grid Dropdown -->
-          
- 
-          <!-- 6. Mermaid Dropdown -->
-          
-        </div>
-      </div>
-
       <!-- MAIN NOTE WORKSPACE -->
       <div id="note-workspace" style="display: none;">
         <!-- NOTE HEADER: metadata frontmatter -->
@@ -534,6 +363,178 @@
           </div>
         </div>
       </div>
+      <!-- Formatting floats over the editor, centred on it, only while editing.
+           Positioned by positionFormatPill(): in Split it centres on the editor
+           half, not on the whole column. -->
+      <div id="format-pill" role="toolbar" aria-label="Formatting" style="display: none;">
+        <div class="toolbar-group format-buttons" id="editor-format-tools" style="display: none;">
+          <!-- 1. Heading Dropdown (First) -->
+          <div class="editor-dropdown">
+            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-heading', event)" title="Insert Heading Level (H1-H4)">
+              <span style="font-weight: 700; font-size: 13px; font-family: var(--font-display); line-height: 1; padding: 0 2px;">H</span>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-heading" class="dropdown-menu glass-card">
+              <div class="dropdown-item" onclick="insertHeading(1)" title="Heading H1 (Title / Main Header)">H1 &nbsp;<span class="item-desc">Title</span></div>
+              <div class="dropdown-item" onclick="insertHeading(2)" title="Heading H2 (Major Section Header)">H2 &nbsp;<span class="item-desc">Major Section</span></div>
+              <div class="dropdown-item" onclick="insertHeading(3)" title="Heading H3 (Subsection Header)">H3 &nbsp;<span class="item-desc">Subsection</span></div>
+              <div class="dropdown-item" onclick="insertHeading(4)" title="Heading H4 (Sub-subsection Header)">H4 &nbsp;<span class="item-desc">Sub-subsection</span></div>
+            </div>
+          </div>
+
+          <!-- 2. Basic Text Formatting Buttons -->
+          <button class="toolbar-btn" onclick="insertFormatting('bold')" title="Bold text formatting (Cmd+B / Ctrl+B)"><strong>B</strong></button>
+          <button class="toolbar-btn" onclick="insertFormatting('italic')" title="Italic text formatting (Cmd+I / Ctrl+I)"><em>I</em></button>
+          <div class="editor-dropdown insert-dropdown">
+            <button class="toolbar-btn dropdown-toggle insert-toggle" onclick="toggleEditorDropdown('dropdown-insert', event)" title="Insert — lists, blocks, link, code, date, table or diagram">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span class="insert-label">Insert</span>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-insert" class="dropdown-menu glass-card">
+              <div class="dropdown-header">Lists</div>
+              <div class="dropdown-item" onclick="insertFormatting('list-bullet')">Bullet list <span class="item-desc shortcut-hint">Cmd+Alt+L</span></div>
+              <div class="dropdown-item" onclick="insertFormatting('list-number')">Numbered list</div>
+              <div class="dropdown-item" onclick="insertFormatting('list-check')">Task checklist <span class="item-desc shortcut-hint">Cmd+Alt+C</span></div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-header">Blocks</div>
+              <div class="dropdown-item" onclick="insertFormatting('blockquote')">Quote</div>
+              <div class="dropdown-item" onclick="insertFormatting('tldr')">TL;DR callout <span class="item-desc">Summary at the top</span></div>
+              <div class="dropdown-item" onclick="insertFormatting('separator')">Divider <span class="item-desc shortcut-hint">Cmd+Alt+-</span></div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-item" onclick="openLinkModal()">Link…</div>
+              <div class="dropdown-item" onclick="openInsertPicker('dropdown-code', event)">Code block <span class="item-desc">Pick a language ›</span></div>
+              <div class="dropdown-item" onclick="openInsertPicker('dropdown-date', event)">Date &amp; time <span class="item-desc">Pick a format ›</span></div>
+              <div class="dropdown-item" onclick="openInsertPicker('dropdown-table', event)">Table <span class="item-desc">Pick a size ›</span></div>
+              <div class="dropdown-item" onclick="openInsertPicker('dropdown-mermaid', event)">Diagram <span class="item-desc">Mermaid ›</span></div>
+            </div>
+            <div class="insert-subs">
+<div class="editor-dropdown insert-sub">
+            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-code', event)" title="Insert syntax-highlighted code block">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-code" class="dropdown-menu glass-card">
+              <div class="dropdown-item" onclick="insertCodeBlock('bash')" title="Bash/Shell Command Script">Bash / Shell</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('csharp')" title="C# Code Block">C#</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('cpp')" title="C++ Source File Block">C++</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('css')" title="CSS Stylesheet Block">CSS</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('dart')" title="Dart App Code Block">Dart</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('go')" title="Go Programming Block">Go</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('html')" title="HTML Markup Block">HTML</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('java')" title="Java Class Code Block">Java</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('javascript')" title="JavaScript Code Block">JavaScript</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('json')" title="JSON Data Format Block">JSON</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('kotlin')" title="Kotlin Code Block">Kotlin</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('lua')" title="Lua Script Block">Lua</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('markdown')" title="Markdown Text Block">Markdown</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('perl')" title="Perl Script Block">Perl</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('php')" title="PHP Server Script Block">PHP</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('python')" title="Python Code Block">Python</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('r')" title="R Statistics Block">R</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('ruby')" title="Ruby Script Block">Ruby</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('rust')" title="Rust Safety Code Block">Rust</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('scala')" title="Scala Code Block">Scala</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('sql')" title="SQL Query Block">SQL</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('swift')" title="Swift iOS App Code Block">Swift</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('typescript')" title="TypeScript Code Block">TypeScript</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('xml')" title="XML Format Block">XML</div>
+              <div class="dropdown-item" onclick="insertCodeBlock('yaml')" title="YAML Config Format Block">YAML</div>
+            </div>
+          </div>
+<div class="editor-dropdown insert-sub">
+            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-date', event)" title="Insert current date & time timestamp">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-date" class="dropdown-menu glass-card">
+              <div class="dropdown-item" onclick="insertTimestamp('locale')">Loading...</div>
+              <div class="dropdown-item" onclick="insertTimestamp('iso')">Loading...</div>
+              <div class="dropdown-item" onclick="insertTimestamp('short')">Loading...</div>
+              <div class="dropdown-item" onclick="insertTimestamp('long')">Loading...</div>
+              <div class="dropdown-item" onclick="insertTimestamp('time')">Loading...</div>
+            </div>
+          </div>
+<div class="editor-dropdown insert-sub">
+            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-table', event); event.stopPropagation();" title="Insert table using dimensions grid selector">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-table" class="dropdown-menu table-grid-menu glass-card" onclick="event.stopPropagation()">
+              <div class="table-grid-title" id="table-grid-label">Select Grid (1x1)</div>
+              <div class="table-grid" id="table-selection-grid">
+                <!-- Dynamically populated 8x8 grid cells -->
+              </div>
+              <div class="dropdown-item" onclick="openTableEditor('insert')" title="Build a table visually with a grid editor">Open Table Editor…</div>
+              <div class="dropdown-item" onclick="openTableEditor('edit')" title="Edit the markdown table under the text cursor">Edit Table at Cursor</div>
+            </div>
+          </div>
+<div class="editor-dropdown insert-sub">
+            <button class="toolbar-btn dropdown-toggle" onclick="toggleEditorDropdown('dropdown-mermaid', event)" title="Insert Mermaid Diagram Visual block">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-mermaid" class="dropdown-menu glass-card">
+              <div class="dropdown-item dropdown-item-featured" onclick="showMermaidBuilder()" title="Build a diagram with a guided form — no Mermaid syntax needed.">
+                Diagram Builder... &nbsp;<span class="item-desc">Guided, no syntax needed</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('flowchart')" title="Use for: Representing processes, loops, decisions, workflows, and logical flow directions.">
+                Flowchart &nbsp;<span class="item-desc">Process & workflow charts</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('sequence')" title="Use for: Illustrating system actor interactions, timing sequences, and timeline message routes.">
+                Sequence &nbsp;<span class="item-desc">Timeline actor messaging</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('gantt')" title="Use for: Project schedules, gantt trackers, activity planning, and milestone indicators.">
+                Gantt Chart &nbsp;<span class="item-desc">Project timeline schedules</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('class')" title="Use for: Mapping classes, member fields, method signatures, and class relationship links.">
+                Class &nbsp;<span class="item-desc">Software structure diagram</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('state')" title="Use for: Illustrating transition loops, lifecycle states, triggers, and state machine paths.">
+                State &nbsp;<span class="item-desc">State machine lifecycle logic</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('pie')" title="Use for: Showing percentage segment parts, slice segment values, and dataset ratios.">
+                Pie Chart &nbsp;<span class="item-desc">Percentage segment data</span>
+              </div>
+              <div class="dropdown-item" onclick="insertMermaidChart('journey')" title="Use for: Logging user task grades, user journey stages, and custom sentiment scores.">
+                User Journey &nbsp;<span class="item-desc">UX steps & sentiment metrics</span>
+              </div>
+            </div>
+          </div>
+            </div>
+          </div>
+          <!-- Lists and block inserts are each one control with a menu, the same
+               shape as the heading picker. Eight separate buttons made the row
+               read as noise; the keyboard shortcuts are unchanged. -->
+          
+          
+          
+          <div class="editor-dropdown">
+            <button class="toolbar-btn dropdown-toggle" id="btn-ai-polish" onclick="toggleEditorDropdown('dropdown-ai', event)" title="AI actions using your local model (Ollama / LM Studio)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/><path d="M5 2l.7 1.6L7.3 4.3 5.7 5 5 6.6 4.3 5 2.7 4.3 4.3 3.6z"/></svg>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="dropdown-ai" class="dropdown-menu glass-card">
+              <div class="dropdown-item" onclick="openAiPolishModal('polish')" title="Clean up formatting: headings, lists, spacing, tables, code fences">Polish Formatting</div>
+              <div class="dropdown-item" onclick="openAiPolishModal('summarize')" title="Write a short TL;DR callout at the top of the note">Summarize into TL;DR</div>
+              <div class="dropdown-item" onclick="openAiPolishModal('tasks')" title="Find action items in the note and add them as a task checklist">Extract Action Items</div>
+              <div class="dropdown-item" onclick="openAiPolishModal('tags')" title="Suggest topic tags based on the note's content">Suggest Tags</div>
+            </div>
+          </div>
+
+          <!-- 3. Code Block Dropdown -->
+          
+ 
+          <!-- 4. Date/Time Dropdown -->
+          
+ 
+          <!-- 5. Interactive Table Grid Dropdown -->
+          
+ 
+          <!-- 6. Mermaid Dropdown -->
+          
+        </div>
+      </div>
     </main>
 
     <!-- Right drawer drag resizer -->
@@ -587,6 +588,7 @@
           </div>
           <div class="copilot-composer">
             <div id="copilot-box" class="copilot-box">
+              <div id="copilot-agent" class="copilot-agent" hidden></div>
               <div id="copilot-atts" class="copilot-atts" hidden></div>
               <textarea id="copilot-input" rows="2" aria-label="Ask Copilot"
                         placeholder="Ask about your notes, or drop files here…"
@@ -594,6 +596,9 @@
               <div class="copilot-box-row">
                 <button class="icon-btn copilot-attach" id="copilot-attach" onclick="copilotPickFiles()" title="Attach files — documents are converted to Markdown">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                </button>
+                <button class="icon-btn copilot-flows-btn" id="copilot-flows-btn" onclick="copilotShowFlowsMenu(event)" title="Your prompts and agents (type / in an empty box)" aria-label="Prompts and agents">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 </button>
                 <select id="copilot-model" class="copilot-model" onchange="copilotChooseModel(this.value)" title="Model" aria-label="Model">
                   <option value="">Default model</option>
@@ -637,90 +642,149 @@
 
   <!-- Settings Modal -->
   <div id="settings-modal" class="modal-overlay">
-    <div class="glass-card modal-card">
+    <div class="glass-card modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-header">
-        <h3>Settings</h3>
-        <button class="close-btn" onclick="hideSettingsModal()">&times;</button>
+        <h3 id="settings-title">Settings</h3>
+        <button class="close-btn" onclick="hideSettingsModal()" aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body">
-        <div class="form-group">
-          <label>Notebook Root Path</label>
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Settings sections">
+          <button type="button" class="settings-nav-item" data-section="general" onclick="showSettingsSection('general')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>General</span></button>
+          <button type="button" class="settings-nav-item" data-section="appearance" onclick="showSettingsSection('appearance')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>Appearance</span></button>
+          <button type="button" class="settings-nav-item" data-section="capture" onclick="showSettingsSection('capture')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="10"/><line x1="10" y1="10" x2="10" y2="10"/><line x1="14" y1="10" x2="14" y2="10"/><line x1="18" y1="10" x2="18" y2="10"/><line x1="7" y1="14" x2="17" y2="14"/></svg><span>Capture &amp; shortcuts</span></button>
+          <button type="button" class="settings-nav-item" data-section="files" onclick="showSettingsSection('files')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>Files &amp; import</span></button>
+          <button type="button" class="settings-nav-item" data-section="ai" onclick="showSettingsSection('ai')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><span>Local AI</span></button>
+          <button type="button" class="settings-nav-item" data-section="copilot" onclick="showSettingsSection('copilot')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg><span>GitHub Copilot</span></button>
+          <button type="button" class="settings-nav-item" data-section="about" onclick="showSettingsSection('about')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span>About</span></button>
+        </nav>
+        <div class="modal-body settings-body">
+        <section class="settings-section" data-section="general" aria-labelledby="settings-h-general">
+          <h4 id="settings-h-general">General</h4>
+          <p class="settings-intro">The notebook this window shows, and how editing behaves.</p>
+<div class="form-group">
+          <label>Notebook folder</label>
           <div class="input-row">
             <input type="text" id="settings-root-path" readonly>
             <button class="btn btn-sm" onclick="openNotebookFolder()">Browse...</button>
           </div>
         </div>
-        <div class="form-group">
-          <label>Default Page Width</label>
-          <select id="settings-page-width">
-            <option value="standard">Standard (980px)</option>
-            <option value="wide">Wide (1400px)</option>
-            <option value="full">Full (100%)</option>
-          </select>
+<div class="form-group">
+          <label>Your name <span class="item-desc">(added as the author of new notes)</span></label>
+          <input type="text" id="settings-author" placeholder="e.g. Stephen Rector">
         </div>
-        <div class="form-group">
-          <label>Default Mermaid Zoom (%)</label>
-          <input type="number" id="settings-mermaid-zoom" min="40" max="300" step="10">
+<div class="form-group check-row" style="margin-top: 20px;">
+          <input type="checkbox" id="settings-autosave">
+          <label for="settings-autosave">Save automatically, a second after you stop typing</label>
         </div>
-        <div class="form-group">
-          <label>App Theme</label>
+<div class="form-group check-row">
+          <input type="checkbox" id="settings-spellcheck">
+          <label for="settings-spellcheck">Check spelling while editing</label>
+        </div>
+<div class="form-group check-row">
+          <input type="checkbox" id="settings-keep-in-tray">
+          <label for="settings-keep-in-tray">Keep running in the tray when the window is closed</label>
+        </div>
+<div class="form-hint" style="margin-top: -8px;">With this off, closing the window quits the app entirely — the global launcher shortcut and tray tools stop working until you reopen it. Quit any time from the tray menu.</div>
+        </section>
+        <section class="settings-section" data-section="appearance" aria-labelledby="settings-h-appearance">
+          <h4 id="settings-h-appearance">Appearance</h4>
+          <p class="settings-intro">How notes look on screen. Exports have their own options.</p>
+<div class="form-group">
+          <label>Theme</label>
           <select id="settings-theme">
             <option value="system">System (Auto Light/Dark)</option>
             <option value="dark">Dark</option>
+            <option value="oled">OLED Dark (true black)</option>
             <option value="light">Light</option>
             <option value="midnight">Midnight (deep blue)</option>
             <option value="forest">Forest (green)</option>
             <option value="sepia">Sepia (warm light)</option>
           </select>
         </div>
-        <div class="form-group">
-          <label>Keyboard Shortcuts</label>
+<div class="form-group">
+          <label id="settings-accent-label">Accent colour</label>
+          <div class="accent-swatches" role="radiogroup" aria-labelledby="settings-accent-label">
+            <button type="button" class="accent-swatch theme-default" role="radio" data-accent="" title="The theme's own accent" aria-label="Theme default"><span>Theme</span></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#d97757" style="--sw: #d97757" title="Clay" aria-label="Clay"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#3b82f6" style="--sw: #3b82f6" title="Blue" aria-label="Blue"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#14b8a6" style="--sw: #14b8a6" title="Teal" aria-label="Teal"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#22c55e" style="--sw: #22c55e" title="Green" aria-label="Green"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#8b5cf6" style="--sw: #8b5cf6" title="Violet" aria-label="Violet"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#ec4899" style="--sw: #ec4899" title="Pink" aria-label="Pink"></button>
+            <button type="button" class="accent-swatch" role="radio" data-accent="#f59e0b" style="--sw: #f59e0b" title="Amber" aria-label="Amber"></button>
+            <label class="accent-swatch accent-custom" title="Pick any colour">
+              <input type="color" id="settings-accent-custom" aria-label="Custom accent colour" oninput="previewAccent(this.value)">
+              <span>Custom</span>
+            </label>
+          </div>
+          <input type="hidden" id="settings-accent">
+          <div class="form-hint" id="settings-accent-note">Used for buttons, links, the selected note and focus rings. The theme's own accent unless you pick one.</div>
+        </div>
+<div class="form-group">
+          <label>Page width</label>
+          <select id="settings-page-width">
+            <option value="standard">Standard (980px)</option>
+            <option value="wide">Wide (1400px)</option>
+            <option value="full">Full (100%)</option>
+          </select>
+        </div>
+<div class="form-group">
+          <label>Diagram zoom <span class="item-desc">(%)</span></label>
+          <input type="number" id="settings-mermaid-zoom" min="40" max="300" step="10">
+        </div>
+        </section>
+        <section class="settings-section" data-section="capture" aria-labelledby="settings-h-capture">
+          <h4 id="settings-h-capture">Capture &amp; shortcuts</h4>
+          <p class="settings-intro">Get things into the notebook without opening it first.</p>
+<div class="form-group">
+          <label>Launcher shortcut <span class="item-desc">(works anywhere in Windows)</span></label>
+          <input type="text" id="settings-capture-shortcut" placeholder="e.g. CommandOrControl+Shift+N (leave empty to disable)">
+          <div class="form-hint">Opens the pop-up launcher (search, quick note, task, screenshot, daily note, scratchpad — Tab between tools). Works even when the app is in the background — pick a combination no other app uses.</div>
+        </div>
+<div class="form-group">
+          <label>Clipboard capture shortcut <span class="item-desc">(works anywhere in Windows)</span></label>
+          <input type="text" id="settings-clipboard-shortcut" placeholder="e.g. CommandOrControl+Shift+G (leave empty to disable)">
+          <div class="form-hint">Files whatever text is on the clipboard straight into a note — no window. Copy, press the shortcut, done.</div>
+        </div>
+<div class="form-group">
+          <label>Clipboard captures go to</label>
+          <select id="settings-clipboard-target">
+            <option value="">Today's daily note</option>
+          </select>
+        </div>
+<div class="form-group">
+          <label>Keyboard shortcuts</label>
           <button type="button" class="btn btn-sm btn-outline" style="width: 100%; gap: 6px;" onclick="hideSettingsModal(); showShortcutsModal();" title="View all keyboard shortcuts (Cmd+/ / Ctrl+/)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="10"/><line x1="10" y1="10" x2="10" y2="10"/><line x1="14" y1="10" x2="14" y2="10"/><line x1="18" y1="10" x2="18" y2="10"/><line x1="7" y1="14" x2="17" y2="14"/></svg>
             View All Keyboard Shortcuts
           </button>
         </div>
-        <div class="form-group">
-          <label>Templates Folder Name</label>
+        </section>
+        <section class="settings-section" data-section="files" aria-labelledby="settings-h-files">
+          <h4 id="settings-h-files">Files &amp; import</h4>
+          <p class="settings-intro">Folders the notebook uses, and the converter behind Office import and export.</p>
+<div class="form-group">
+          <label>Templates folder</label>
           <input type="text" id="settings-templates-folder">
         </div>
-        <div class="form-group">
-          <label>Default Author Frontmatter</label>
-          <input type="text" id="settings-author" placeholder="e.g. Stephen Rector">
-        </div>
-        <div class="form-group">
-          <label>Pandoc Executable Path</label>
-          <input type="text" id="settings-pandoc-path" placeholder="e.g. /opt/homebrew/bin/pandoc or pandoc">
-        </div>
-
-        <div class="form-group">
-          <label>Folders to Ignore (comma-separated)</label>
+<div class="form-group">
+          <label>Folders to leave out of the notebook <span class="item-desc">(comma-separated)</span></label>
           <input type="text" id="settings-ignore-folders">
         </div>
-        <div class="form-group">
-          <label>Launcher Shortcut (system-wide)</label>
-          <input type="text" id="settings-capture-shortcut" placeholder="e.g. CommandOrControl+Shift+N (leave empty to disable)">
-          <div class="form-hint">Opens the pop-up launcher (search, quick note, task, screenshot, daily note, scratchpad — Tab between tools). Works even when the app is in the background — pick a combination no other app uses.</div>
+<div class="form-group">
+          <label>Pandoc <span class="item-desc">(used for Word, PowerPoint and Excel import and export; leave empty if it is on your PATH)</span></label>
+          <input type="text" id="settings-pandoc-path" placeholder="e.g. /opt/homebrew/bin/pandoc or pandoc">
         </div>
-        <div class="form-group">
-          <label>Clipboard Capture Shortcut (system-wide)</label>
-          <input type="text" id="settings-clipboard-shortcut" placeholder="e.g. CommandOrControl+Shift+G (leave empty to disable)">
-          <div class="form-hint">Files whatever text is on the clipboard straight into a note — no window. Copy, press the shortcut, done.</div>
-        </div>
-        <div class="form-group">
-          <label>Clipboard Capture Goes To</label>
-          <select id="settings-clipboard-target">
-            <option value="">Today's daily note</option>
-          </select>
-        </div>
-
-        <!-- Local AI (optional) -->
-        <div class="form-group check-row" style="margin-top: 20px;">
+        </section>
+        <section class="settings-section" data-section="ai" aria-labelledby="settings-h-ai">
+          <h4 id="settings-h-ai">Local AI</h4>
+          <p class="settings-intro">Polish, summarise and autocomplete with a model on your own machine.</p>
+<div class="form-group check-row" style="margin-top: 20px;">
           <input type="checkbox" id="settings-ai-enabled" onchange="toggleAiSettingsFields()">
           <label for="settings-ai-enabled">Enable Local AI (Ollama / LM Studio)</label>
         </div>
-        <div class="form-hint" style="margin-top: -8px;">Optional. Talks only to a model server running on your own machine — your notes never leave your computer.</div>
-        <div id="settings-ai-fields" style="display: none;">
+<div class="form-hint" style="margin-top: -8px;">Optional. Talks only to a model server running on your own machine — your notes never leave your computer.</div>
+<div id="settings-ai-fields" style="display: none;">
           <div class="form-group">
             <label>AI Provider</label>
             <select id="settings-ai-provider" onchange="updateAiProviderPlaceholder()">
@@ -746,18 +810,20 @@
           </div>
           <div class="form-hint" style="margin-top: -8px;">Works best with a small, fast model. Suggestions appear after a short pause at the end of a line.</div>
         </div>
-
-        <!-- GitHub Copilot CLI (optional) -->
-        <div class="form-group check-row" style="margin-top: 20px;">
+        </section>
+        <section class="settings-section" data-section="copilot" aria-labelledby="settings-h-copilot">
+          <h4 id="settings-h-copilot">GitHub Copilot</h4>
+          <p class="settings-intro">Ask about and file into your notebook with the Copilot CLI.</p>
+<div class="form-group check-row" style="margin-top: 20px;">
           <input type="checkbox" id="settings-copilot-enabled" onchange="toggleCopilotSettingsFields()">
           <label for="settings-copilot-enabled">Enable GitHub Copilot chat</label>
         </div>
-        <div class="form-hint" style="margin-top: -8px;">
+<div class="form-hint" style="margin-top: -8px;">
           Optional. Uses the <code>copilot</code> CLI already installed on this machine, run inside your
           notebook folder, so it can answer questions about your notes and file new ones.
           Needs a GitHub Copilot subscription. Unlike Local AI, this does send note content to GitHub.
         </div>
-        <div id="settings-copilot-fields" style="display: none;">
+<div id="settings-copilot-fields" style="display: none;">
           <div class="form-group">
             <label>Copilot command <span class="item-desc">(leave empty if <code>copilot</code> is on your PATH)</span></label>
             <div class="input-row">
@@ -767,7 +833,7 @@
           </div>
           <div class="form-group">
             <label>Model <span class="item-desc">(leave empty for the CLI's default)</span></label>
-            <input type="text" id="settings-copilot-model" placeholder="e.g. claude-sonnet-4.5">
+            <input type="text" id="settings-copilot-model" placeholder="e.g. claude-sonnet-5.5">
           </div>
           <div class="form-group check-row">
             <input type="checkbox" id="settings-copilot-writes">
@@ -778,6 +844,11 @@
             reach your notebook folder, and destructive commands (delete, <code>git push</code>,
             network fetches) are always blocked. Turn this off to keep it read-only.
           </div>
+          <div class="form-group">
+            <label>Prompts and agents</label>
+            <button type="button" class="btn btn-sm btn-outline" onclick="hideSettingsModal(); showFlowsModal();">Manage prompts and agents…</button>
+            <div class="form-hint">Your own one-click prompts and standing instructions for the Copilot chat.</div>
+          </div>
           <div id="copilot-diag" style="display: none;">
             <table class="diag-table"><tbody id="copilot-diag-rows"></tbody></table>
             <div class="form-hint">
@@ -787,21 +858,22 @@
             </div>
           </div>
         </div>
-
-        <!-- Auto Save Checkbox in Settings Modal -->
-        <div class="form-group check-row" style="margin-top: 20px;">
-          <input type="checkbox" id="settings-autosave">
-          <label for="settings-autosave">Enable Auto-Save (automatically saves note 1 second after typing)</label>
+        </section>
+        <section class="settings-section" data-section="about" aria-labelledby="settings-h-about">
+          <h4 id="settings-h-about">About</h4>
+          <p class="settings-intro">Markdown Notebook runs from a single file and keeps everything in your notebook folder.</p>
+<div class="form-group">
+            <label>Version</label>
+            <div class="settings-version"><span id="settings-version">…</span></div>
+          </div>
+          <div class="form-group">
+            <label>Updates</label>
+            <div class="form-hint" style="margin-top: 0;">The portable app doesn't update itself. New versions are on the
+              <button type="button" class="link-btn" onclick="window.api.openExternal('https://github.com/srector13/markdown-notebook/releases')">Releases page</button>;
+              download the new file and replace the old one. Your notebook and settings stay as they are.</div>
+          </div>
+        </section>
         </div>
-        <div class="form-group check-row">
-          <input type="checkbox" id="settings-spellcheck">
-          <label for="settings-spellcheck">Spell-check in the editor (red squiggles under misspelled words)</label>
-        </div>
-        <div class="form-group check-row">
-          <input type="checkbox" id="settings-keep-in-tray">
-          <label for="settings-keep-in-tray">Keep running in the tray when the window is closed (keeps the launcher &amp; tools available)</label>
-        </div>
-        <div class="form-hint" style="margin-top: -8px;">With this off, closing the window quits the app entirely — the global launcher shortcut and tray tools stop working until you reopen it. Quit any time from the tray menu.</div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="hideSettingsModal()">Cancel</button>
@@ -1273,6 +1345,67 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" onclick="hideShortcutsModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Copilot prompts and agents ("flows") -->
+  <div id="flows-modal" class="modal-overlay">
+    <div class="glass-card modal-card flows-card" role="dialog" aria-labelledby="flows-modal-title">
+      <div class="modal-header">
+        <h3 id="flows-modal-title">Prompts and agents</h3>
+        <button class="close-btn" onclick="hideFlowsModal()">&times;</button>
+      </div>
+      <div class="flows-layout">
+        <nav class="flows-nav" aria-label="Your prompts and agents">
+          <div class="flows-new">
+            <button type="button" class="btn btn-sm btn-outline" id="flows-new-prompt" onclick="flowsNew('prompt')">+ Prompt</button>
+            <button type="button" class="btn btn-sm btn-outline" id="flows-new-agent" onclick="flowsNew('agent')">+ Agent</button>
+          </div>
+          <div id="flows-list" class="flows-list"></div>
+        </nav>
+        <div class="flows-editor" id="flows-editor">
+          <div id="flows-empty" class="flows-empty">
+            <p><strong>Prompts</strong> are one-off requests you reuse, like “add a TL;DR to the top of this note”.
+              Pick one in the Copilot chat and it runs straight away.</p>
+            <p><strong>Agents</strong> are standing instructions, like “file the meeting overviews I attach”.
+              Switch one on in the chat and it goes with every question until you switch it off.</p>
+            <p>Both are saved as Markdown files in your notebook's <code>.flows</code> folder, so they travel with it.</p>
+            <button type="button" class="btn btn-primary btn-sm" id="flows-add-examples" onclick="flowsAddExamples()">Add the two examples</button>
+          </div>
+          <form id="flows-form" class="flows-form" hidden onsubmit="event.preventDefault(); flowsSave();">
+            <div class="flows-kind" role="radiogroup" aria-label="Type">
+              <label><input type="radio" name="flows-kind" value="prompt" onchange="flowsKindChanged()"> Prompt</label>
+              <label><input type="radio" name="flows-kind" value="agent" onchange="flowsKindChanged()"> Agent</label>
+            </div>
+            <div class="form-group">
+              <label for="flows-name">Name</label>
+              <input type="text" id="flows-name" maxlength="80" placeholder="e.g. TL;DR at the top" oninput="flowsMarkDirty()">
+            </div>
+            <div class="form-group">
+              <label for="flows-description">Description <span class="item-desc">(shown in the chat's menu)</span></label>
+              <input type="text" id="flows-description" maxlength="140" placeholder="One line about what it does" oninput="flowsMarkDirty()">
+            </div>
+            <div class="form-group" id="flows-run-group">
+              <label for="flows-run">When chosen</label>
+              <select id="flows-run" onchange="flowsMarkDirty()">
+                <option value="now">Send it straight away</option>
+                <option value="edit">Put it in the chat box to edit first</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="flows-body" id="flows-body-label">Instructions</label>
+              <textarea id="flows-body" rows="11" spellcheck="true" oninput="flowsMarkDirty()"></textarea>
+              <div class="form-hint" id="flows-hint"></div>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="modal-footer flows-footer">
+        <button type="button" class="btn btn-outline danger-outline" id="flows-delete" onclick="flowsDelete()" hidden>Delete</button>
+        <span class="flows-footer-spacer"></span>
+        <button type="button" class="btn btn-outline" onclick="hideFlowsModal()">Close</button>
+        <button type="button" class="btn btn-primary" id="flows-save" onclick="flowsSave()" hidden>Save</button>
       </div>
     </div>
   </div>

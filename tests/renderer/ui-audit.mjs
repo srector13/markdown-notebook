@@ -118,6 +118,11 @@ await page.addInitScript(({ noteMd }) => {
     },
     copilotUsage: async () => ({ usage: { questions: 2, used: 36000, size: 200000 } }),
     copilotNewChat: async () => true, copilotCancel: async () => true,
+    listFlows: async () => ([
+      { id: 'tl-dr', kind: 'prompt', name: 'TL;DR at the top', description: 'Summarise the open note', run: 'now', body: 'Read {{note}}.' },
+      { id: 'importer', kind: 'agent', name: 'Meeting importer', description: 'Files meeting overviews', run: 'now', body: 'File them.' },
+    ]),
+    saveFlow: async (f) => ({ ...f, id: f.id || 'new' }), deleteFlow: async () => true, addExampleFlows: async () => [],
     listTrash: async () => (window.__trashStub || []),
     restoreTrashItem: async (n) => ({ success: true, restoredPath: '/nb/restored.md' }),
     deleteTrashItem: async (n) => true,
@@ -222,7 +227,7 @@ async function probeContrast(pairs) {
   return page.evaluate(({ fnSrc, pairs }) => eval(fnSrc)(pairs), { fnSrc: PROBE_FN, pairs });
 }
 
-const THEMES = ['light', 'dark', 'midnight', 'forest', 'sepia', 'system'];
+const THEMES = ['light', 'dark', 'oled', 'midnight', 'forest', 'sepia', 'system'];
 const contrastReport = {};
 
 // ---------------------------------------------------------------------------
@@ -448,6 +453,26 @@ for (const t of ['light', 'dark']) {
   await page.evaluate(() => window.openDrawerView('copilot'));
   await page.waitForTimeout(150);
   await shot(`${t}-copilot-empty`, { clip: { x: 1100, y: 0, width: 300, height: 900 } });
+  await page.evaluate(() => copilotUseFlow('importer'));
+  await page.waitForTimeout(100);
+  contrastReport[`${t}-modals`].copilotFlows = await probeContrast([
+    ['copilot-flow-chip', '.copilot-flow-chip span'],
+    ['copilot-intro-label', '.copilot-intro-label'],
+    ['copilot-agent-chip', '.copilot-agent-chip .n'],
+    ['copilot-agent-chip-kind', '.copilot-agent-chip .k'],
+  ]);
+  await page.evaluate(() => { copilotAgent = null; copilotRenderAgent(); showFlowsModal('tl-dr'); });
+  await page.waitForTimeout(300);
+  await shot(`${t}-flows-manager`);
+  contrastReport[`${t}-modals`].flowsManager = await probeContrast([
+    ['flows-item-name', '.flows-item .flows-item-name'],
+    ['flows-item-desc', '.flows-item .flows-item-desc'],
+    ['flows-group', '.flows-group'],
+    ['flows-hint', '#flows-hint'],
+    ['flows-delete', '#flows-delete'],
+  ]);
+  await page.evaluate(() => hideFlowsModal());
+  await page.waitForTimeout(150);
 
   await page.fill('#copilot-input', 'Where did we talk about the claims migration?');
   await page.click('#copilot-send');
